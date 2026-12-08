@@ -1,10 +1,14 @@
 import os
 from pathlib import Path
+from typing import Annotated
 
+import typer
 from dotenv import load_dotenv
 from rich.console import Console
+from telemetry import TelemetryPacketError
 from typer import Exit, Typer
 
+from .converter import convert_file
 from .recorder import TelemetryRecorder
 
 load_dotenv()
@@ -17,8 +21,8 @@ def _env(name: str, default: str) -> str:
     return os.getenv(name, default)
 
 
-@app.command()
-def record_data() -> None:
+@app.command(name="record")
+def record_command() -> None:
     """Record incoming UDP telemetry packets into a .bin file."""
     host = _env("PADDOCK_CLI_UDP_HOST", "0.0.0.0")
     port = int(_env("PADDOCK_CLI_UDP_PORT", "20777"))
@@ -47,6 +51,36 @@ def record_data() -> None:
         f"[bold green]✔[/] Recorded [cyan]{stats.packets}[/] packet(s), "
         f"[cyan]{stats.bytes}[/] bytes → [cyan]{output_path}[/]"
     )
+
+
+@app.command(name="convert")
+def convert_command(
+    input_path: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, help="Recorded .bin file produced by the record command."),
+    ],
+    output_path: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Destination .jsonl file (default: input path with a .jsonl suffix)."),
+    ] = None,
+) -> None:
+    """Convert a recorded .bin file into JSON Lines (.jsonl) for analysis."""
+    destination = output_path if output_path is not None else input_path.with_suffix(".jsonl")
+
+    try:
+        stats = convert_file(input_path, destination)
+    except TelemetryPacketError as exc:
+        console.print(f"[bold red]✗[/] Could not convert {input_path} — {exc}")
+        raise Exit(code=1)
+    except OSError as exc:
+        console.print(f"[bold red]✗[/] Could not write {destination} — {exc}")
+        raise Exit(code=1)
+
+    console.print(f"[bold green]✔[/] Converted [cyan]{stats.packets}[/] packet(s) → [cyan]{destination}[/]")
+    if stats.errors:
+        console.print(f" [yellow]![/] Skipped [cyan]{stats.errors}[/] malformed datagram(s).")
+    if stats.truncated:
+        console.print(" [yellow]![/] Recording ends mid-datagram; the trailing packet was dropped.")
 
 
 if __name__ == "__main__":

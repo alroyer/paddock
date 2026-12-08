@@ -58,6 +58,7 @@ from .packets import (
     WeatherForecastSample,
 )
 from .reader import (
+    PACKET_SIZES,
     DecodedPacket,
     InvalidPacketLengthError,
     TelemetryPacketError,
@@ -66,10 +67,12 @@ from .reader import (
     UnknownPacketIdError,
     UnsupportedPacketFormatError,
     decode_packet,
+    iter_datagrams,
 )
 
 __all__ = [
     "EVENT_CODES",
+    "PACKET_SIZES",
     "ActiveAeroZone",
     "ButtonStatus",
     "CarDamageData",
@@ -138,4 +141,5 @@ __all__ = [
     "UnsupportedPacketFormatError",
     "WeatherForecastSample",
     "decode_packet",
+    "iter_datagrams",
 ]

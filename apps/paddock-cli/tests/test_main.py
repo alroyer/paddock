@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from paddock_cli import main
+from rich.console import Console
 from typer.testing import CliRunner
 
 runner = CliRunner()
@@ -26,8 +27,10 @@ def test_record_data_command_records_and_reports_summary(monkeypatch, tmp_path) 
             pass
 
     monkeypatch.setattr(main, "TelemetryRecorder", FakeRecorder)
+    # Keep the console wide enough that the long tmp_path filename is never wrapped.
+    monkeypatch.setattr(main, "console", Console(width=200))
 
-    result = runner.invoke(main.app, [], env={"PADDOCK_CLI_DATA_DIR": str(tmp_path)})
+    result = runner.invoke(main.app, ["record"], env={"PADDOCK_CLI_DATA_DIR": str(tmp_path)})
 
     assert result.exit_code == 0
     assert "0.0.0.0:20777" in result.stdout
@@ -49,7 +52,7 @@ def test_record_data_command_reports_bind_failure(monkeypatch, tmp_path) -> None
 
     monkeypatch.setattr(main, "TelemetryRecorder", BrokenRecorder)
 
-    result = runner.invoke(main.app, [], env={"PADDOCK_CLI_DATA_DIR": str(tmp_path)})
+    result = runner.invoke(main.app, ["record"], env={"PADDOCK_CLI_DATA_DIR": str(tmp_path)})
 
     assert result.exit_code == 1
     assert "Could not bind" in result.stdout
@@ -84,7 +87,7 @@ def test_record_data_command_uses_env_configuration(monkeypatch, tmp_path) -> No
         "PADDOCK_CLI_DATA_DIR": str(tmp_path),
     }
 
-    result = runner.invoke(main.app, [], env=env)
+    result = runner.invoke(main.app, ["record"], env=env)
 
     assert result.exit_code == 0
     assert captured["host"] == "127.0.0.1"

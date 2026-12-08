@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import socket
 import struct
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Self
 
@@ -249,6 +249,64 @@ def decode_packet(data: bytes | bytearray | memoryview) -> DecodedPacket:
     return DecodedPacket(header, packet_id, packet_data)
 
 
+def _schema_size(schema_name: str) -> int:
+    """Return the fixed wire size, in bytes, of a record described by a binary schema."""
+    try:
+        fields = SCHEMAS[schema_name]
+    except KeyError as error:
+        raise TelemetryPacketError(f"No binary schema is registered for {schema_name}.") from error
+
+    total = 0
+    for name, field_type, count in fields:
+        elements = _product(count)
+        if field_type == "EventDataDetails":
+            total += 12 * elements
+        elif field_type in SCHEMAS:
+            total += _schema_size(field_type) * elements
+        elif field_type == "s":
+            total += elements
+        else:
+            total += struct.calcsize(f"<{field_type}") * elements
+    return total
+
+
+# Fixed datagram size (header included) for every packet defined by the F1 26 spec.
+PACKET_SIZES: dict[PacketId, int] = {
+    packet_id: _schema_size(schema_name) for packet_id, schema_name in PACKET_SCHEMAS.items()
+}
+
+
+def iter_datagrams(data: bytes | bytearray | memoryview) -> Iterator[bytes]:
+    """Split an unframed recording buffer into the individual F1 26 UDP datagrams it contains.
+
+    Raises UnknownPacketIdError if a datagram declares an ID outside the specification
+    (framing can no longer be trusted), and TruncatedPacketError if the buffer ends
+    mid-datagram.
+    """
+    cursor = _Cursor(data)
+    buffer = cursor._data
+    total = len(buffer)
+
+    while cursor.offset < total:
+        start = cursor.offset
+        header_data = _decode_record(cursor, "PacketHeader")
+        packet_id_value = header_data["packet_id"]
+        try:
+            packet_id = PacketId(packet_id_value)
+        except ValueError as error:
+            raise UnknownPacketIdError(f"Unknown F1 26 packet ID {packet_id_value} at byte {start}.") from error
+
+        size = PACKET_SIZES[packet_id]
+        end = start + size
+        if end > total:
+            raise TruncatedPacketError(
+                f"Recording ends mid-{packet_id.name} datagram at byte {start}: "
+                f"{size} bytes are required, but only {total - start} remain."
+            )
+        cursor.offset = end
+        yield bytes(buffer[start:end])
+
+
 class TelemetryReceiver:
     """Bind a UDP socket and decode incoming F1 26 telemetry datagrams."""
 
@@ -263,7 +321,7 @@ class TelemetryReceiver:
         try:
             self._socket.settimeout(timeout)
             self._socket.bind((host, port))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             self._socket.close()
             raise
 
