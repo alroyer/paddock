@@ -1,0 +1,276 @@
+import type { Driver, TelemetryDataset, TelemetrySample } from './types'
+
+export const RELEVANT_PACKETS = new Set([
+  'CAR_TELEMETRY',
+  'MOTION',
+  'MOTION_EX',
+  'PARTICIPANTS',
+])
+
+type JsonRecord = Record<string, unknown>
+
+type MotionValues = {
+  gLongitudinal: number
+  gLateral: number
+  gVertical: number
+}
+
+type FrameAccumulator = {
+  frame: number
+  time: number
+  telemetry: Map<number, TelemetrySample>
+  motion: Map<number, MotionValues>
+  suspensionAcceleration: Map<number, number>
+}
+
+function asRecord(value: unknown): JsonRecord | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null
+  }
+  return value as JsonRecord
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function numberOrZero(value: unknown): number {
+  return finiteNumber(value) ?? 0
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+}
+
+function average(value: unknown): number | null {
+  const values = asArray(value)
+    .map(finiteNumber)
+    .filter((entry): entry is number => entry !== null)
+  if (values.length === 0) return null
+  return values.reduce((sum, entry) => sum + entry, 0) / values.length
+}
+
+function gValue(value: unknown): number {
+  // The F1 2026 UDP packet stores signed G forces as int16 milli-g values.
+  return numberOrZero(value) / 1000
+}
+
+function carIndexOf(entry: JsonRecord, fallback: number): number | null {
+  const carIndex = finiteNumber(entry.car_index)
+  const index = carIndex ?? fallback
+  return Number.isInteger(index) && index >= 0 && index < 24 ? index : null
+}
+
+export function packetNameFromLine(line: string): string | null {
+  const match = /"packet_name"\s*:\s*"([A-Z0-9_]+)"/.exec(line)
+  return match?.[1] ?? null
+}
+
+export class TelemetryAccumulator {
+  private frames = new Map<string, FrameAccumulator>()
+  private drivers = new Map<number, Driver>()
+  private activeCars: number | null = null
+  private playerCarIndex: number | null = null
+
+  add(name: string, value: unknown, lineNumber: number): void {
+    const root = asRecord(value)
+    if (!root) return
+
+    const header = asRecord(root.header) ?? {}
+    const payload = asRecord(root.payload) ?? root
+    const playerCarIndex = finiteNumber(header.player_car_index)
+    if (playerCarIndex !== null) this.playerCarIndex = playerCarIndex
+
+    if (name === 'PARTICIPANTS') {
+      this.addParticipants(payload)
+      return
+    }
+
+    const frameNumber = finiteNumber(header.frame_identifier) ?? lineNumber
+    const time = finiteNumber(header.session_time) ?? frameNumber / 60
+    const sessionUid = stringOrNull(header.session_uid) ?? ''
+    const key = `${sessionUid}:${frameNumber}`
+    let frame = this.frames.get(key)
+    if (!frame) {
+      frame = {
+        frame: frameNumber,
+        time,
+        telemetry: new Map(),
+        motion: new Map(),
+        suspensionAcceleration: new Map(),
+      }
+      this.frames.set(key, frame)
+    }
+    frame.time = time
+
+    if (name === 'CAR_TELEMETRY') this.addTelemetry(frame, payload)
+    if (name === 'MOTION') this.addMotion(frame, payload)
+    if (name === 'MOTION_EX') this.addMotionEx(frame, payload, playerCarIndex)
+  }
+
+  finish(
+    sourceName: string,
+    linesRead: number,
+    relevantPackets: number,
+    parseErrors: number,
+  ): TelemetryDataset {
+    const samples: TelemetrySample[] = []
+    const allowedCarIndices = new Set(this.drivers.keys())
+
+    for (const frame of this.frames.values()) {
+      for (const sample of frame.telemetry.values()) {
+        if (allowedCarIndices.size > 0 && !allowedCarIndices.has(sample.carIndex)) {
+          continue
+        }
+
+        const motion = frame.motion.get(sample.carIndex)
+        const suspensionAcceleration =
+          frame.suspensionAcceleration.get(sample.carIndex) ?? null
+        samples.push({
+          ...sample,
+          gLongitudinal: motion?.gLongitudinal ?? 0,
+          gLateral: motion?.gLateral ?? 0,
+          gVertical: motion?.gVertical ?? 0,
+          suspensionAcceleration,
+        })
+      }
+    }
+
+    samples.sort(
+      (a, b) => a.time - b.time || a.frame - b.frame || a.carIndex - b.carIndex,
+    )
+
+    const drivers = this.drivers.size > 0 ? [...this.drivers.values()] : this.makeDrivers(samples)
+    const firstTime = samples[0]?.time ?? 0
+    const lastTime = samples[samples.length - 1]?.time ?? firstTime
+
+    return {
+      drivers: drivers.sort((a, b) => a.carIndex - b.carIndex),
+      samples,
+      playerCarIndex: this.playerCarIndex,
+      sourceName,
+      linesRead,
+      relevantPackets,
+      parseErrors,
+      durationSeconds: Math.max(0, lastTime - firstTime),
+    }
+  }
+
+  private addParticipants(payload: JsonRecord): void {
+    const participants = asArray(payload.participants)
+    const reportedActiveCars = finiteNumber(payload.num_active_cars)
+    this.activeCars = reportedActiveCars ?? participants.length
+    const nextDrivers = new Map<number, Driver>()
+
+    participants.forEach((value, index) => {
+      const participant = asRecord(value)
+      if (!participant) return
+      const carIndex = carIndexOf(participant, index)
+      const name = stringOrNull(participant.name)
+      if (carIndex === null || !name) return
+      if (this.activeCars !== null && carIndex >= this.activeCars) return
+
+      nextDrivers.set(carIndex, {
+        carIndex,
+        name,
+        raceNumber: finiteNumber(participant.race_number),
+        teamId: finiteNumber(participant.team_id),
+        aiControlled: participant.ai_controlled === true,
+      })
+    })
+
+    this.drivers = nextDrivers
+  }
+
+  private addTelemetry(frame: FrameAccumulator, payload: JsonRecord): void {
+    asArray(payload.car_telemetry_data).forEach((value, index) => {
+      const entry = asRecord(value)
+      if (!entry) return
+      const carIndex = carIndexOf(entry, index)
+      if (carIndex === null) return
+
+      frame.telemetry.set(carIndex, {
+        frame: frame.frame,
+        time: frame.time,
+        carIndex,
+        speed: numberOrZero(entry.speed),
+        throttle: numberOrZero(entry.throttle),
+        brake: numberOrZero(entry.brake),
+        steer: numberOrZero(entry.steer),
+        gear: numberOrZero(entry.gear),
+        rpm: numberOrZero(entry.engine_rpm),
+        drs: numberOrZero(entry.drs),
+        gLongitudinal: 0,
+        gLateral: 0,
+        gVertical: 0,
+        suspensionAcceleration: null,
+        brakeTemperature: average(entry.brake_temperature),
+        tyreTemperature: average(entry.tyres_inner_temperature),
+      })
+    })
+  }
+
+  private addMotion(frame: FrameAccumulator, payload: JsonRecord): void {
+    asArray(payload.car_motion_data).forEach((value, index) => {
+      const entry = asRecord(value)
+      if (!entry) return
+      const carIndex = carIndexOf(entry, index)
+      if (carIndex === null) return
+
+      frame.motion.set(carIndex, {
+        gLongitudinal: gValue(entry.g_force_longitudinal),
+        gLateral: gValue(entry.g_force_lateral),
+        gVertical: gValue(entry.g_force_vertical),
+      })
+    })
+  }
+
+  private addMotionEx(
+    frame: FrameAccumulator,
+    payload: JsonRecord,
+    playerCarIndex: number | null,
+  ): void {
+    // This packet contains four suspension values for the player's car, not 24 cars.
+    const playerIndex = playerCarIndex ?? this.playerCarIndex
+    if (playerIndex !== null && playerIndex >= 0 && playerIndex < 24) {
+      const acceleration = average(payload.suspension_acceleration)
+      if (acceleration !== null) {
+        frame.suspensionAcceleration.set(playerIndex, acceleration)
+      }
+    }
+
+    // Also accept the per-car variant used by older/other packet layouts.
+    asArray(payload.car_motion_ex_data).forEach((value, index) => {
+      const entry = asRecord(value)
+      if (!entry) return
+      const carIndex = carIndexOf(entry, index)
+      if (carIndex === null) return
+      const acceleration = average(entry.suspension_acceleration)
+      if (acceleration !== null) {
+        frame.suspensionAcceleration.set(carIndex, acceleration)
+      }
+    })
+  }
+
+  private makeDrivers(samples: TelemetrySample[]): Driver[] {
+    const carIndices = [...new Set(samples.map((sample) => sample.carIndex))].sort(
+      (a, b) => a - b,
+    )
+    return carIndices.map((carIndex) => ({
+      carIndex,
+      name: `Voiture ${carIndex + 1}`,
+      raceNumber: null,
+      teamId: null,
+      aiControlled: false,
+    }))
+  }
+}
