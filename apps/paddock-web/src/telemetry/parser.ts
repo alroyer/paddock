@@ -17,7 +17,6 @@ type MotionValues = {
 
 type FrameAccumulator = {
   frame: number
-  time: number
   telemetry: Map<number, TelemetrySample>
   motion: Map<number, MotionValues>
   suspensionAcceleration: Map<number, number>
@@ -49,6 +48,13 @@ function numberOrZero(value: unknown): number {
 
 function stringOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+}
+
+function sessionUidOf(value: unknown): string {
+  if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (typeof value === 'bigint') return String(value)
+  return ''
 }
 
 function average(value: unknown): number | null {
@@ -88,31 +94,41 @@ export class TelemetryAccumulator {
     const header = asRecord(root.header) ?? {}
     const payload = asRecord(root.payload) ?? root
     const playerCarIndex = finiteNumber(header.player_car_index)
-    if (playerCarIndex !== null) this.playerCarIndex = playerCarIndex
+    if (
+      playerCarIndex !== null &&
+      Number.isInteger(playerCarIndex) &&
+      playerCarIndex >= 0 &&
+      playerCarIndex < 24
+    ) {
+      this.playerCarIndex = playerCarIndex
+    }
 
     if (name === 'PARTICIPANTS') {
       this.addParticipants(payload)
       return
     }
 
-    const frameNumber = finiteNumber(header.frame_identifier) ?? lineNumber
+    // overall_frame_identifier keeps increasing during flashbacks, unlike
+    // frame_identifier. Use it to avoid merging a flashback with a later frame.
+    const frameNumber =
+      finiteNumber(header.overall_frame_identifier) ??
+      finiteNumber(header.frame_identifier) ??
+      lineNumber
     const time = finiteNumber(header.session_time) ?? frameNumber / 60
-    const sessionUid = stringOrNull(header.session_uid) ?? ''
+    const sessionUid = sessionUidOf(header.session_uid)
     const key = `${sessionUid}:${frameNumber}`
     let frame = this.frames.get(key)
     if (!frame) {
       frame = {
         frame: frameNumber,
-        time,
         telemetry: new Map(),
         motion: new Map(),
         suspensionAcceleration: new Map(),
       }
       this.frames.set(key, frame)
     }
-    frame.time = time
 
-    if (name === 'CAR_TELEMETRY') this.addTelemetry(frame, payload)
+    if (name === 'CAR_TELEMETRY') this.addTelemetry(frame, payload, time)
     if (name === 'MOTION') this.addMotion(frame, payload)
     if (name === 'MOTION_EX') this.addMotionEx(frame, payload, playerCarIndex)
   }
@@ -126,23 +142,23 @@ export class TelemetryAccumulator {
     const samples: TelemetrySample[] = []
     const allowedCarIndices = new Set(this.drivers.keys())
 
-    for (const frame of this.frames.values()) {
+    for (const [key, frame] of this.frames) {
       for (const sample of frame.telemetry.values()) {
         if (allowedCarIndices.size > 0 && !allowedCarIndices.has(sample.carIndex)) {
           continue
         }
 
         const motion = frame.motion.get(sample.carIndex)
-        const suspensionAcceleration =
+        sample.gLongitudinal = motion?.gLongitudinal ?? 0
+        sample.gLateral = motion?.gLateral ?? 0
+        sample.gVertical = motion?.gVertical ?? 0
+        sample.suspensionAcceleration =
           frame.suspensionAcceleration.get(sample.carIndex) ?? null
-        samples.push({
-          ...sample,
-          gLongitudinal: motion?.gLongitudinal ?? 0,
-          gLateral: motion?.gLateral ?? 0,
-          gVertical: motion?.gVertical ?? 0,
-          suspensionAcceleration,
-        })
+        samples.push(sample)
       }
+      // Release each frame as soon as its samples have been transferred. This
+      // avoids keeping a second full copy of a large recording in memory.
+      this.frames.delete(key)
     }
 
     samples.sort(
@@ -182,16 +198,21 @@ export class TelemetryAccumulator {
       nextDrivers.set(carIndex, {
         carIndex,
         name,
-        raceNumber: finiteNumber(participant.race_number),
+        raceNumber: finiteNumber(participant.race_number ?? participant.car_number),
         teamId: finiteNumber(participant.team_id),
-        aiControlled: participant.ai_controlled === true,
+        aiControlled:
+          participant.ai_controlled === true || finiteNumber(participant.ai_controlled) === 1,
       })
     })
 
     this.drivers = nextDrivers
   }
 
-  private addTelemetry(frame: FrameAccumulator, payload: JsonRecord): void {
+  private addTelemetry(
+    frame: FrameAccumulator,
+    payload: JsonRecord,
+    time: number,
+  ): void {
     asArray(payload.car_telemetry_data).forEach((value, index) => {
       const entry = asRecord(value)
       if (!entry) return
@@ -200,7 +221,7 @@ export class TelemetryAccumulator {
 
       frame.telemetry.set(carIndex, {
         frame: frame.frame,
-        time: frame.time,
+        time,
         carIndex,
         speed: numberOrZero(entry.speed),
         throttle: numberOrZero(entry.throttle),
@@ -213,7 +234,8 @@ export class TelemetryAccumulator {
         gLateral: 0,
         gVertical: 0,
         suspensionAcceleration: null,
-        brakeTemperature: average(entry.brake_temperature),
+        brakeTemperature:
+          average(entry.brakes_temperature) ?? average(entry.brake_temperature),
         tyreTemperature: average(entry.tyres_inner_temperature),
       })
     })

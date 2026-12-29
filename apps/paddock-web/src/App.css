@@ -240,6 +240,10 @@
   transition: width 160ms ease;
 }
 
+.cancel-import {
+  margin-top: 12px;
+}
+
 .error-banner {
   background: var(--surface);
   border: 1px solid var(--series-8);
@@ -500,6 +504,13 @@
   width: 20px;
 }
 
+.chart-sampling-note {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 12px;
+}
+
 .chart-canvas {
   margin-top: 12px;
   min-width: 0;
@@ -613,6 +624,32 @@
 .table-scroll tbody tr:last-child th,
 .table-scroll tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.table-pagination {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: 11px;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.table-page-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.table-page-button {
+  min-height: 30px;
+  padding: 4px 9px;
+}
+
+.table-page-button:disabled {
+  cursor: not-allowed;
 }
 
 .dashboard-footer {
@@ -828,6 +865,11 @@
   .chart-header {
     flex-direction: column;
     gap: 8px;
+  }
+
+  .table-pagination {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .table-toggle {

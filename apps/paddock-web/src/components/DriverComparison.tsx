@@ -22,36 +22,36 @@ type Metric = {
 const METRICS: Metric[] = [
   {
     key: 'speed',
-    label: 'Vitesse',
-    description: 'Vitesse en km/h.',
+    label: 'Speed',
+    description: 'Speed in km/h.',
     series: SPEED_SERIES[0],
     domain: 'speed',
   },
   {
     key: 'throttle',
-    label: 'Accélérateur',
-    description: 'Position de l’accélérateur en pourcentage.',
+    label: 'Throttle',
+    description: 'Throttle position in percent.',
     series: PEDAL_SERIES[0],
     domain: 'pedals',
   },
   {
     key: 'brake',
-    label: 'Frein',
-    description: 'Position du frein en pourcentage.',
+    label: 'Brake',
+    description: 'Brake position in percent.',
     series: PEDAL_SERIES[1],
     domain: 'pedals',
   },
   {
     key: 'gLongitudinal',
-    label: 'G longitudinal',
-    description: 'Accélération longitudinale en g.',
+    label: 'Longitudinal G',
+    description: 'Longitudinal acceleration in g.',
     series: G_SERIES[0],
     domain: 'g',
   },
   {
     key: 'gLateral',
-    label: 'G latéral',
-    description: 'Accélération latérale en g.',
+    label: 'Lateral G',
+    description: 'Lateral acceleration in g.',
     series: G_SERIES[1],
     domain: 'g',
   },
@@ -140,16 +140,15 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
         : domains.gDomain
 
   return (
-    <section className="comparison-view" aria-label="Comparaison des pilotes">
+    <section className="comparison-view" aria-label="Driver comparison">
       <div className="comparison-toolbar">
-        <p className="eyebrow">Comparaison</p>
+        <p className="eyebrow">Comparison</p>
         <p className="comparison-note">
-          Choisissez une métrique. Les échelles de temps et de valeurs sont partagées entre
-          les pilotes sélectionnés.
+          Choose a metric. Time and value scales are shared across selected drivers.
         </p>
       </div>
 
-      <div className="metric-selector" role="group" aria-label="Métrique à comparer">
+      <div className="metric-selector" role="group" aria-label="Metric to compare">
         {METRICS.map((metric) => (
           <button
             type="button"
@@ -163,18 +162,18 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
         ))}
       </div>
 
-      <h3 className="comparison-subheading">Dernières valeurs</h3>
+      <h3 className="comparison-subheading">Latest values</h3>
       <div className="comparison-summary table-scroll">
         <table>
-          <caption className="sr-only">Dernières valeurs des pilotes sélectionnés</caption>
+          <caption className="sr-only">Latest values for selected drivers</caption>
           <thead>
             <tr>
-              <th scope="col">Pilote</th>
-              <th scope="col">Vitesse (km/h)</th>
-              <th scope="col">Accélérateur (%)</th>
-              <th scope="col">Frein (%)</th>
-              <th scope="col">G longitudinal</th>
-              <th scope="col">G latéral</th>
+              <th scope="col">Driver</th>
+              <th scope="col">Speed (km/h)</th>
+              <th scope="col">Throttle (%)</th>
+              <th scope="col">Brake (%)</th>
+              <th scope="col">Longitudinal G</th>
+              <th scope="col">Lateral G</th>
             </tr>
           </thead>
           <tbody>
@@ -184,7 +183,7 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
               return (
                 <tr key={driver.carIndex}>
                   <th scope="row">
-                    {driver.name} · voiture {driver.carIndex + 1}
+                    {driver.name} · car {driver.carIndex + 1}
                   </th>
                   <td>{latest ? formatNumber(latest.speed) : '—'}</td>
                   <td>{latest ? formatNumber(latest.throttle * 100, 1) : '—'}</td>
@@ -203,7 +202,7 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
           <LineChart
             key={driver.carIndex}
             title={`${driver.name} · ${activeMetric.label}`}
-            description={`Voiture ${driver.carIndex + 1}. ${activeMetric.description}`}
+            description={`Car ${driver.carIndex + 1}. ${activeMetric.description}`}
             data={chartDataByDriver.get(driver.carIndex) ?? []}
             series={activeSeries}
             yDomain={yDomain}

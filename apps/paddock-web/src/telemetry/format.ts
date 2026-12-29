@@ -14,9 +14,9 @@ export function formatTime(seconds: number, decimals = 0): string {
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
-  if (bytes < 1024) return `${bytes} o`
+  if (bytes < 1024) return `${bytes} B`
 
-  const units = ['Ko', 'Mo', 'Go']
+  const units = ['KB', 'MB', 'GB']
   let value = bytes / 1024
   let unitIndex = 0
   while (value >= 1024 && unitIndex < units.length - 1) {
@@ -29,7 +29,7 @@ export function formatBytes(bytes: number): string {
 
 export function formatNumber(value: number, decimals = 0): string {
   if (!Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('fr-FR', {
+  return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value)

@@ -9,13 +9,13 @@ import {
   PEDAL_SERIES,
   SPEED_SERIES,
 } from './components/chartConfig'
-import { formatNumber, formatTime } from './telemetry/format'
+import { formatBytes, formatNumber, formatTime } from './telemetry/format'
 import type { TelemetryDataset, WorkerMessage } from './telemetry/types'
 import './App.css'
 
 function driverLabel(carIndex: number, name: string, raceNumber: number | null): string {
   const number = raceNumber === null ? '' : ` · #${raceNumber}`
-  return `${name} · voiture ${carIndex + 1}${number}`
+  return `${name} · car ${carIndex + 1}${number}`
 }
 
 function App() {
@@ -25,6 +25,8 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const [progressLines, setProgressLines] = useState(0)
+  const [progressBytes, setProgressBytes] = useState(0)
+  const [progressTotalBytes, setProgressTotalBytes] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark'>('dark')
   const workerRef = useRef<Worker | null>(null)
 
@@ -35,6 +37,7 @@ function App() {
   useEffect(
     () => () => {
       workerRef.current?.terminate()
+      workerRef.current = null
     },
     [],
   )
@@ -46,6 +49,8 @@ function App() {
     setError(null)
     setProgress(0)
     setProgressLines(0)
+    setProgressBytes(0)
+    setProgressTotalBytes(file.size)
 
     const worker = new Worker(new URL('./telemetry/telemetry.worker.ts', import.meta.url), {
       type: 'module',
@@ -56,12 +61,15 @@ function App() {
       const message = event.data
       if (message.type === 'progress') {
         setProgressLines(message.linesRead)
+        setProgressBytes(message.bytesRead)
         setProgress(
           message.totalBytes > 0
             ? Math.min(100, (message.bytesRead / message.totalBytes) * 100)
             : 0,
         )
       } else if (message.type === 'done') {
+        workerRef.current = null
+        worker.terminate()
         setDataset(message.dataset)
         const drivers = message.dataset.drivers
         const preferredCar =
@@ -77,16 +85,31 @@ function App() {
         setStatus('ready')
         setProgress(100)
       } else if (message.type === 'error') {
+        workerRef.current = null
+        worker.terminate()
         setError(message.message)
         setStatus('error')
       }
     }
     worker.onerror = (event) => {
       if (workerRef.current !== worker) return
-      setError(event.message || 'Le traitement du fichier a échoué.')
+      workerRef.current = null
+      worker.terminate()
+      setError(event.message || 'File processing failed.')
       setStatus('error')
     }
     worker.postMessage({ type: 'parse', file, sourceName: file.name })
+  }
+
+  const cancelImport = () => {
+    workerRef.current?.terminate()
+    workerRef.current = null
+    setStatus(dataset ? 'ready' : 'idle')
+    setError(null)
+    setProgress(0)
+    setProgressLines(0)
+    setProgressBytes(0)
+    setProgressTotalBytes(0)
   }
 
   const toggleDriver = (carIndex: number) => {
@@ -132,8 +155,8 @@ function App() {
   const loading = status === 'reading'
   const heading =
     selectedDrivers.length > 1
-      ? 'Comparaison de pilotes'
-      : (selectedDriver?.name ?? 'Télémétrie')
+      ? 'Driver comparison'
+      : (selectedDriver?.name ?? 'Telemetry')
 
   return (
     <div className="app-shell">
@@ -141,8 +164,8 @@ function App() {
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <div>
-            <p className="eyebrow">Paddock / télémétrie</p>
-            <p className="brand-subtitle">Prototype de visualisation locale</p>
+            <p className="eyebrow">Paddock / telemetry</p>
+            <p className="brand-subtitle">Local visualization prototype</p>
           </div>
         </div>
         <div className="header-actions">
@@ -152,11 +175,11 @@ function App() {
           <button
             type="button"
             className="theme-toggle"
-            aria-label={theme === 'dark' ? 'Activer le thème clair' : 'Activer le thème sombre'}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             aria-pressed={theme === 'dark'}
             onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
           >
-            {theme === 'dark' ? 'Thème clair' : 'Thème sombre'}
+            {theme === 'dark' ? 'Light theme' : 'Dark theme'}
           </button>
         </div>
       </header>
@@ -164,11 +187,11 @@ function App() {
       <main>
         {!dataset && (
           <section className="intro">
-            <p className="eyebrow">Du JSONL au graphique</p>
-            <h1>Explorez la télémétrie de vos pilotes.</h1>
+            <p className="eyebrow">From JSONL to charts</p>
+            <h1>Explore your drivers’ telemetry.</h1>
             <p className="intro-copy">
-              Importez un enregistrement pour visualiser la vitesse, les pédales et les
-              efforts G, sans envoyer vos données à un serveur.
+              Import a recording to visualize speed, pedals, and G forces without sending
+              your data to a server.
             </p>
           </section>
         )}
@@ -181,27 +204,35 @@ function App() {
             aria-live="polite"
           >
             <div className="loading-copy">
-              <strong>Analyse du fichier en cours</strong>
+              <strong>Analyzing file</strong>
               <span>
-                {formatNumber(progressLines)} lignes lues · {formatNumber(progress, 1)} %
+                {formatNumber(progressLines)} lines read · {formatBytes(progressBytes)} /{' '}
+                {formatBytes(progressTotalBytes)} · {formatNumber(progress, 1)} %
               </span>
             </div>
             <div
               className="progress-track"
               role="progressbar"
-              aria-label="Progression de l’analyse"
+              aria-label="Import progress"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress)}
             >
               <span style={{ width: `${progress}%` }} />
             </div>
+            <button
+              type="button"
+              className="button button-secondary cancel-import"
+              onClick={cancelImport}
+            >
+              Cancel import
+            </button>
           </section>
         )}
 
         {error && (
           <div className="error-banner" role="alert">
-            <strong>Impossible d’afficher ce fichier.</strong>
+            <strong>Unable to display this file.</strong>
             <span>{error}</span>
           </div>
         )}
@@ -214,17 +245,17 @@ function App() {
                 <h1>{heading}</h1>
                 <p className="dashboard-subtitle">
                   {selectedDrivers.length > 1
-                    ? `${selectedDrivers.length} pilotes · échelles partagées`
+                    ? `${selectedDrivers.length} drivers · shared scales`
                     : selectedDriver
-                      ? `Voiture ${selectedDriver.carIndex + 1}${selectedDriver.raceNumber === null ? '' : ` · n° ${selectedDriver.raceNumber}`}`
-                      : 'Sélectionnez un pilote'}
+                      ? `Car ${selectedDriver.carIndex + 1}${selectedDriver.raceNumber === null ? '' : ` · #${selectedDriver.raceNumber}`}`
+                      : 'Select a driver'}
                 </p>
               </div>
               <div className="file-summary">
                 <span>{dataset.sourceName}</span>
                 <span>
-                  {formatNumber(dataset.linesRead)} paquets ·{' '}
-                  {formatNumber(dataset.samples.length)} échantillons
+                  {formatNumber(dataset.linesRead)} packets ·{' '}
+                  {formatNumber(dataset.samples.length)} samples
                 </span>
               </div>
             </div>
@@ -232,11 +263,8 @@ function App() {
             <div className="filter-bar">
               <div className="driver-filter">
                 <div className="driver-filter-heading">
-                  <span>Pilotes</span>
-                  <span>
-                    {selectedCarIndices.length} sélectionné
-                    {selectedCarIndices.length > 1 ? 's' : ''}
-                  </span>
+                  <span>Drivers</span>
+                  <span>{selectedCarIndices.length} selected</span>
                 </div>
                 <div className="driver-options">
                   {dataset.drivers.map((driver) => (
@@ -254,75 +282,74 @@ function App() {
                 </div>
               </div>
               <p className="filter-note">
-                Sélectionnez plusieurs pilotes pour comparer. Les graphiques de comparaison
-                utilisent des échelles partagées.
+                Select multiple drivers to compare. Comparison charts use shared scales.
               </p>
             </div>
 
             {selectedCarIndices.length === 0 ? (
-              <p className="chart-empty">Sélectionnez au moins un pilote.</p>
+              <p className="chart-empty">Select at least one driver.</p>
             ) : selectedCarIndices.length === 1 ? (
               latest ? (
                 <>
-                  <div className="stats-grid" aria-label="Dernières valeurs">
+                  <div className="stats-grid" aria-label="Latest values">
                     <article className="stat-card">
-                      <span className="stat-label">Vitesse</span>
+                      <span className="stat-label">Speed</span>
                       <strong>
                         {formatNumber(latest.speed)} <small>km/h</small>
                       </strong>
                       <span className="stat-detail">
-                        Maximum : {formatNumber(maximumSpeed)} km/h
+                        Maximum: {formatNumber(maximumSpeed)} km/h
                       </span>
                     </article>
                     <article className="stat-card">
-                      <span className="stat-label">Pédales</span>
+                      <span className="stat-label">Pedals</span>
                       <strong>
-                        {formatNumber(latest.throttle * 100)} <small>% accél.</small>
+                        {formatNumber(latest.throttle * 100)} <small>% throttle</small>
                       </strong>
                       <span className="stat-detail">
-                        Frein : {formatNumber(latest.brake * 100)} %
+                        Brake: {formatNumber(latest.brake * 100)} %
                       </span>
                     </article>
                     <article className="stat-card">
-                      <span className="stat-label">Accélération longitudinale</span>
+                      <span className="stat-label">Longitudinal acceleration</span>
                       <strong>
                         {formatNumber(latest.gLongitudinal, 2)} <small>g</small>
                       </strong>
                       <span className="stat-detail">
-                        Latéral : {formatNumber(latest.gLateral, 2)} g
+                        Lateral: {formatNumber(latest.gLateral, 2)} g
                       </span>
                     </article>
                     <article className="stat-card">
-                      <span className="stat-label">Suspension · valeurs brutes</span>
+                      <span className="stat-label">Suspension · raw values</span>
                       <strong>
                         {latest.suspensionAcceleration === null
                           ? '—'
                           : formatNumber(latest.suspensionAcceleration, 2)}
                       </strong>
                       <span className="stat-detail">
-                        Moyenne des 4 roues · unités du fichier
+                        Average of 4 wheels · file units
                       </span>
                     </article>
                   </div>
 
                   <div className="chart-grid">
                     <LineChart
-                      title="Vitesse"
-                      description="Vitesse du véhicule en km/h au fil de la session."
+                      title="Speed"
+                      description="Vehicle speed in km/h throughout the session."
                       data={chartData}
                       series={SPEED_SERIES}
                     />
                     <LineChart
-                      title="Pédales"
-                      description="Position des pédales accélérateur et frein, en pourcentage."
+                      title="Pedals"
+                      description="Throttle and brake pedal positions, in percent."
                       data={chartData}
                       series={PEDAL_SERIES}
                       yDomain={PEDAL_DOMAIN}
                     />
                     <div className="chart-card-wide">
                       <LineChart
-                        title="Efforts G"
-                        description="Accélérations longitudinales et latérales, en g. Le zéro est matérialisé."
+                        title="G forces"
+                        description="Longitudinal and lateral acceleration, in g. The zero line is highlighted."
                         data={chartData}
                         series={G_SERIES}
                       />
@@ -330,7 +357,7 @@ function App() {
                   </div>
                 </>
               ) : (
-                <p className="chart-empty">Aucune donnée pour ce pilote.</p>
+                <p className="chart-empty">No data for this driver.</p>
               )
             ) : (
               <DriverComparison dataset={dataset} drivers={selectedDrivers} />
@@ -338,13 +365,13 @@ function App() {
 
             <footer className="dashboard-footer">
               <span>
-                {formatNumber(dataset.samples.length)} points · durée{' '}
+                {formatNumber(dataset.samples.length)} points · duration{' '}
                 {formatTime(dataset.durationSeconds, 1)}
               </span>
               <span>
                 {dataset.parseErrors > 0
-                  ? `${formatNumber(dataset.parseErrors)} lignes importantes illisibles ignorées`
-                  : 'Fichier analysé localement · aucune donnée envoyée'}
+                  ? `${formatNumber(dataset.parseErrors)} important lines could not be parsed and were skipped`
+                  : 'File analyzed locally · no data sent'}
               </span>
             </footer>
           </section>

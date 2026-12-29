@@ -76,6 +76,7 @@ async function parseFile({ file, sourceName }: ParseRequest): Promise<void> {
 
     pending += decoder.decode()
     if (pending.trim()) processLine(pending)
+    reportProgress()
 
     const dataset = accumulator.finish(
       sourceName,
@@ -85,7 +86,7 @@ async function parseFile({ file, sourceName }: ParseRequest): Promise<void> {
     )
     if (dataset.samples.length === 0) {
       throw new Error(
-        'Aucun échantillon CAR_TELEMETRY exploitable dans ce fichier.',
+        'No usable CAR_TELEMETRY samples found in this file.',
       )
     }
     workerScope.postMessage({ type: 'done', dataset })
@@ -95,7 +96,7 @@ async function parseFile({ file, sourceName }: ParseRequest): Promise<void> {
       message:
         error instanceof Error
           ? error.message
-          : 'Impossible de lire ce fichier JSONL.',
+          : 'Unable to read this JSONL file.',
     })
   }
 }

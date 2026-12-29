@@ -3,12 +3,11 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
-import { formatTime } from '../telemetry/format'
+import { formatNumber, formatTime } from '../telemetry/format'
+import { downsampleChartData } from './chartData'
+import type { ChartDatum } from './chartData'
 
-export interface ChartDatum {
-  time: number
-  [key: string]: number
-}
+export type { ChartDatum } from './chartData'
 
 export interface ChartSeries {
   key: string
@@ -33,6 +32,83 @@ const HEIGHT = 300
 const MARGIN = { top: 22, right: 24, bottom: 48, left: 62 }
 const PLOT_WIDTH = WIDTH - MARGIN.left - MARGIN.right
 const PLOT_HEIGHT = HEIGHT - MARGIN.top - MARGIN.bottom
+const TABLE_PAGE_SIZE = 200
+
+function ChartDataTable({
+  title,
+  data,
+  series,
+}: {
+  title: string
+  data: ChartDatum[]
+  series: ChartSeries[]
+}) {
+  const [page, setPage] = useState(0)
+  const pageCount = Math.max(1, Math.ceil(data.length / TABLE_PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount - 1)
+  const start = currentPage * TABLE_PAGE_SIZE
+  const rows = data.slice(start, start + TABLE_PAGE_SIZE)
+
+  return (
+    <>
+      <div className="table-scroll">
+        <table>
+          <caption className="sr-only">Data for {title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              {series.map((item) => (
+                <th scope="col" key={item.key}>
+                  {item.label} ({item.unit})
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((point, index) => (
+              <tr key={`${point.time}-${start + index}`}>
+                <th scope="row">{formatTime(point.time, 1)}</th>
+                {series.map((item) => (
+                  <td key={item.key}>{displayValue(item, point[item.key])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.length > TABLE_PAGE_SIZE && (
+        <div className="table-pagination">
+          <span>
+            {formatNumber(start + 1)}–
+            {formatNumber(Math.min(start + TABLE_PAGE_SIZE, data.length))} of{' '}
+            {formatNumber(data.length)}
+          </span>
+          <div className="table-page-actions">
+            <button
+              type="button"
+              className="button button-secondary table-page-button"
+              disabled={currentPage === 0}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              Previous
+            </button>
+            <span>
+              Page {formatNumber(currentPage + 1)} of {formatNumber(pageCount)}
+            </span>
+            <button
+              type="button"
+              className="button button-secondary table-page-button"
+              disabled={currentPage === pageCount - 1}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
 
 function displayValue(series: ChartSeries, value: number): string {
   if (series.format) return series.format(value)
@@ -83,16 +159,21 @@ export function LineChart({
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const [showTable, setShowTable] = useState(false)
 
-  const geometry = useMemo(() => {
-    if (data.length === 0) return null
+  const chartData = useMemo(
+    () => downsampleChartData(data, series.map((item) => item.key)),
+    [data, series],
+  )
 
-    const xMin = xDomain?.[0] ?? data[0].time
-    const xMax = xDomain?.[1] ?? data[data.length - 1].time
+  const geometry = useMemo(() => {
+    if (chartData.length === 0) return null
+
+    const xMin = xDomain?.[0] ?? chartData[0].time
+    const xMax = xDomain?.[1] ?? chartData[chartData.length - 1].time
     const safeXMax = xMax > xMin ? xMax : xMin + 1
     let rawMin = Number.POSITIVE_INFINITY
     let rawMax = Number.NEGATIVE_INFINITY
 
-    for (const point of data) {
+    for (const point of chartData) {
       for (const item of series) {
         const value = point[item.key]
         if (!Number.isFinite(value)) continue
@@ -132,14 +213,14 @@ export function LineChart({
     )
 
     return { xMin, xMax: safeXMax, yMin, yMax, x, y, xTicks, yTicks }
-  }, [data, series, yDomain, xDomain])
+  }, [chartData, series, yDomain, xDomain])
 
   const safeActiveIndex =
-    activeIndex !== null && activeIndex < data.length ? activeIndex : null
-  const activePoint = safeActiveIndex === null ? null : data[safeActiveIndex]
+    activeIndex !== null && activeIndex < chartData.length ? activeIndex : null
+  const activePoint = safeActiveIndex === null ? null : chartData[safeActiveIndex]
 
   const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!geometry || data.length === 0) return
+    if (!geometry || chartData.length === 0) return
     const bounds = event.currentTarget.getBoundingClientRect()
     if (bounds.width === 0) return
     const svgX = ((event.clientX - bounds.left) / bounds.width) * WIDTH
@@ -150,17 +231,17 @@ export function LineChart({
     const targetTime =
       geometry.xMin +
       ((plotX - MARGIN.left) / PLOT_WIDTH) * (geometry.xMax - geometry.xMin)
-    setActiveIndex(nearestIndex(data, targetTime))
+    setActiveIndex(nearestIndex(chartData, targetTime))
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<SVGRectElement>) => {
-    if (!geometry || data.length === 0) return
+    if (!geometry || chartData.length === 0) return
     let nextIndex = safeActiveIndex ?? 0
     if (event.key === 'ArrowLeft') nextIndex = Math.max(0, nextIndex - 1)
     else if (event.key === 'ArrowRight') {
-      nextIndex = Math.min(data.length - 1, nextIndex + 1)
+      nextIndex = Math.min(chartData.length - 1, nextIndex + 1)
     } else if (event.key === 'Home') nextIndex = 0
-    else if (event.key === 'End') nextIndex = data.length - 1
+    else if (event.key === 'End') nextIndex = chartData.length - 1
     else return
     event.preventDefault()
     setActiveIndex(nextIndex)
@@ -175,7 +256,7 @@ export function LineChart({
             <p className="chart-description">{description}</p>
           </div>
         </div>
-        <p className="chart-empty">Aucune donnée pour ce pilote.</p>
+        <p className="chart-empty">No data for this driver.</p>
       </section>
     )
   }
@@ -204,12 +285,12 @@ export function LineChart({
           aria-expanded={showTable}
           onClick={() => setShowTable((open) => !open)}
         >
-          {showTable ? 'Masquer le tableau' : 'Voir les données'}
+          {showTable ? 'Hide table' : 'View data'}
         </button>
       </div>
 
       {series.length > 1 && (
-        <ul className="chart-legend" aria-label="Légende">
+        <ul className="chart-legend" aria-label="Legend">
           {series.map((item) => (
             <li key={item.key}>
               <span
@@ -221,6 +302,13 @@ export function LineChart({
             </li>
           ))}
         </ul>
+      )}
+
+      {chartData.length < data.length && (
+        <p className="chart-sampling-note">
+          {formatNumber(chartData.length)} points shown out of {formatNumber(data.length)} for
+          performance. The table retains all measurements.
+        </p>
       )}
 
       <div className="chart-canvas">
@@ -273,7 +361,7 @@ export function LineChart({
             textAnchor="middle"
             className="chart-axis-title"
           >
-            Temps de session
+            Session time
           </text>
           {geometry.yMin < 0 && geometry.yMax > 0 && (
             <line
@@ -287,7 +375,7 @@ export function LineChart({
           {series.map((item) => (
             <path
               key={item.key}
-              d={makePath(data, item.key, geometry.x, geometry.y)}
+              d={makePath(chartData, item.key, geometry.x, geometry.y)}
               fill="none"
               stroke={item.color}
               strokeDasharray={item.dash}
@@ -327,7 +415,7 @@ export function LineChart({
                       strokeLinecap="round"
                     />
                     <text x={27} y={0} className="chart-tooltip-text">
-                      {item.label} : {displayValue(item, activePoint[item.key])}
+                      {item.label}: {displayValue(item, activePoint[item.key])}
                     </text>
                   </g>
                 ))}
@@ -342,16 +430,16 @@ export function LineChart({
             fill="transparent"
             tabIndex={0}
             role="slider"
-            aria-label={`Explorer ${title}`}
+            aria-label={`Explore ${title}`}
             aria-valuemin={0}
-            aria-valuemax={data.length - 1}
+            aria-valuemax={chartData.length - 1}
             aria-valuenow={safeActiveIndex ?? 0}
             aria-valuetext={
               activePoint
-                ? `${formatTime(activePoint.time, 1)} : ${series
+                ? `${formatTime(activePoint.time, 1)}: ${series
                     .map((item) => `${item.label} ${displayValue(item, activePoint[item.key])}`)
                     .join(', ')}`
-                : 'Utilisez les flèches pour explorer les points'
+                : 'Use the arrow keys to explore points'
             }
             onKeyDown={handleKeyDown}
             onFocus={() => setActiveIndex((index) => index ?? 0)}
@@ -361,39 +449,13 @@ export function LineChart({
       </div>
       <div className="sr-only" aria-live="polite">
         {activePoint
-          ? `${formatTime(activePoint.time, 1)} : ${series
+          ? `${formatTime(activePoint.time, 1)}: ${series
               .map((item) => `${item.label} ${displayValue(item, activePoint[item.key])}`)
               .join(', ')}`
           : ''}
       </div>
 
-      {showTable && (
-        <div className="table-scroll">
-          <table>
-            <caption className="sr-only">Données de {title}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Temps</th>
-                {series.map((item) => (
-                  <th scope="col" key={item.key}>
-                    {item.label} ({item.unit})
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((point, index) => (
-                <tr key={`${point.time}-${index}`}>
-                  <th scope="row">{formatTime(point.time, 1)}</th>
-                  {series.map((item) => (
-                    <td key={item.key}>{displayValue(item, point[item.key])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {showTable && <ChartDataTable title={title} data={data} series={series} />}
     </section>
   )
 }

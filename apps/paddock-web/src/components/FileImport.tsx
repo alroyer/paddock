@@ -34,7 +34,7 @@ export function FileImport({ onFile, busy = false, compact = false }: FileImport
           }}
         />
         <label htmlFor={inputId} className="button button-secondary">
-          {busy ? 'Analyse en cours…' : 'Nouveau fichier'}
+          {busy ? 'Analyzing…' : 'New file'}
         </label>
       </div>
     )
@@ -58,9 +58,9 @@ export function FileImport({ onFile, busy = false, compact = false }: FileImport
       <div className="drop-zone-icon" aria-hidden="true">
         ⌁
       </div>
-      <p className="drop-zone-title">Glissez votre fichier JSONL ici</p>
+      <p className="drop-zone-title">Drag your JSONL file here</p>
       <p className="drop-zone-copy">
-        Une ligne par paquet · analyse locale dans votre navigateur
+        One packet per line · local analysis in your browser
       </p>
       <div className="file-picker">
         <input
@@ -76,12 +76,11 @@ export function FileImport({ onFile, busy = false, compact = false }: FileImport
           }}
         />
         <label htmlFor={inputId} className="button button-primary">
-          {busy ? 'Analyse en cours…' : 'Sélectionner un fichier'}
+          {busy ? 'Analyzing…' : 'Select a file'}
         </label>
       </div>
       <p className="drop-zone-hint">
-        Le fichier peut faire plusieurs centaines de Mo : le traitement est effectué
-        en arrière-plan.
+        The file can be hundreds of MB: processing happens in the background.
       </p>
     </div>
   )

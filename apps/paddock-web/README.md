@@ -1,36 +1,43 @@
-# Paddock Web — prototype télémétrie
+# Paddock Web — telemetry prototype
 
-Prototype React + TypeScript + Vite pour explorer un enregistrement JSONL de télémétrie F1 en local.
+A React + TypeScript + Vite prototype for exploring a local F1 telemetry JSONL recording.
 
-## Lancer
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-Ouvrez l’URL indiquée par Vite, puis sélectionnez un fichier `.jsonl` ou glissez-le dans la zone de dépôt. Aucun service Python n’est nécessaire pour ce prototype : le fichier reste dans le navigateur et est analysé dans un Web Worker.
+Open the URL shown by Vite, then select a `.jsonl` file or drag it into the drop zone. No Python service is required for this prototype: the file stays in the browser and is analyzed in a Web Worker.
 
-## Données affichées
+## Displayed data
 
-- `CAR_TELEMETRY` : vitesse, accélérateur, frein, direction, vitesse moteur et DRS.
-- `MOTION` : efforts G longitudinal, latéral et vertical.
-- `MOTION_EX` : moyenne des quatre valeurs brutes d’accélération de suspension de la voiture du joueur, sans conversion d’unité.
-- `PARTICIPANTS` : noms, numéros et indices des voitures.
+- `CAR_TELEMETRY`: speed, throttle, brake, steering, engine speed, and DRS.
+- `MOTION`: longitudinal, lateral, and vertical G forces.
+- `MOTION_EX`: the average of the four raw suspension acceleration values for the player’s car, without unit conversion.
+- `PARTICIPANTS`: names, numbers, and car indices.
 
-Les paquets sont regroupés par `frame_identifier` et par indice de voiture. Les efforts G sont convertis depuis les valeurs UDP en milli-g (`valeur / 1000`). Les graphiques de vitesse, pédales et G ont chacun une vue tableau, une infobulle et une exploration au clavier. Le bouton en haut à droite change de thème.
+Packets are grouped by `overall_frame_identifier` (with `frame_identifier` as a fallback), session, and car index. This prevents frames from being merged when the game rewinds. G forces are converted from UDP milli-g values (`value / 1000`). The speed, pedal, and G charts each have a table view, a tooltip, and keyboard navigation. The button in the top-right corner switches themes.
 
-Sélectionnez un ou plusieurs pilotes avec les cases à cocher. Avec plusieurs pilotes, choisissez une métrique dans la vue comparaison : chaque pilote a son propre graphique et les échelles de temps et de valeurs sont partagées. Un tableau résume aussi les dernières valeurs.
+Select one or more drivers using the checkboxes. With multiple drivers, choose a metric in the comparison view: each driver gets their own chart and the time and value scales are shared. A table also summarizes the latest values.
 
 ## Performance
 
-Le fichier peut atteindre plusieurs centaines de Mo. Le worker lit le fichier par morceaux, ignore les paquets inutiles avant de faire `JSON.parse`, et ne conserve que les samples normalisés. L’interface ne charge donc pas les 288 Mo du fichier dans une chaîne JavaScript unique.
+The file can be several hundred MB. The worker reads it in chunks, ignores irrelevant packets before calling `JSON.parse`, and retains only normalized samples. The interface does not load the entire file into a single JavaScript string.
 
-## Vérifications
+Charts display at most 1,200 sampled points, preserving extrema and endpoints as far as the limit allows to preserve the shape of the curves. Statistics, latest values, and tables always use the complete raw data. Tables are paginated at 200 rows to limit the number of DOM elements. A message clearly indicates when a chart is sampled.
+
+While analyzing, the “Cancel import” button stops the worker and resets progress. If a recording was already displayed, it remains available; otherwise, the interface returns to the import screen.
+
+## Checks
 
 ```bash
 npm run build
 npm run lint
+npm test
 ```
 
-Le service FastAPI/UDP prévu pour la suite n’est pas inclus dans ce prototype.
+Tests use the built-in Node.js test runner and cover F1 26 parsing, flashbacks, session identifiers, and chart sampling.
+
+The planned FastAPI/UDP service for the broader application is not included in this prototype.
