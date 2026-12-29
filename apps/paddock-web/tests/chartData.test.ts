@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  DEFAULT_MAX_CHART_POINTS,
+  downsampleChartData,
+} from '../src/components/chartData.ts'
+
+function makeData(length = 1000) {
+  return Array.from({ length }, (_, index) => ({
+    time: index,
+    speed: Math.sin(index / 17) * 200 + index / 10,
+    throttle: index % 101 === 0 ? 100 : (index * 37) % 100,
+  }))
+}
+
+test('caps the point count while preserving order and extrema', () => {
+  const data = makeData()
+  const snapshot = structuredClone(data)
+  const sampled = downsampleChartData(data, ['speed', 'throttle'], 120)
+
+  assert.ok(sampled.length > 0)
+  assert.ok(sampled.length <= 120)
+  assert.equal(sampled[0], data[0])
+  assert.equal(sampled[sampled.length - 1], data[data.length - 1])
+  assert.ok(
+    sampled.every((point, index) => index === 0 || point.time > sampled[index - 1].time),
+  )
+
+  for (const key of ['speed', 'throttle']) {
+    const values = data.map((point) => point[key])
+    assert.ok(sampled.some((point) => point[key] === Math.min(...values)))
+    assert.ok(sampled.some((point) => point[key] === Math.max(...values)))
+  }
+  assert.deepEqual(data, snapshot)
+})
+
+test('preserves global extrema in the fallback when the limit allows', () => {
+  const data = makeData()
+  const sampled = downsampleChartData(data, ['speed', 'throttle'], 10)
+
+  assert.ok(sampled.length <= 10)
+  for (const key of ['speed', 'throttle']) {
+    const values = data.map((point) => point[key])
+    assert.ok(sampled.some((point) => point[key] === Math.min(...values)))
+    assert.ok(sampled.some((point) => point[key] === Math.max(...values)))
+  }
+})
+
+test('respects very small limits without modifying source data', () => {
+  const data = makeData()
+  const snapshot = structuredClone(data)
+
+  for (const limit of [1, 2, 3, 10]) {
+    const sampled = downsampleChartData(data, ['speed', 'throttle'], limit)
+    assert.ok(sampled.length > 0)
+    assert.ok(sampled.length <= limit)
+    assert.equal(sampled[0], data[0])
+    if (limit > 1) assert.equal(sampled[sampled.length - 1], data[data.length - 1])
+  }
+  assert.deepEqual(data, snapshot)
+})
+
+test('returns small series without copying them and handles empty input', () => {
+  const data = makeData(10)
+  assert.equal(downsampleChartData(data, ['speed'], 100), data)
+  assert.deepEqual(downsampleChartData([], ['speed']), [])
+  assert.ok(DEFAULT_MAX_CHART_POINTS > 0)
+})
