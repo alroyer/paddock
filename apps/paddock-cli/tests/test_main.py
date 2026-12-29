@@ -27,13 +27,14 @@ def test_record_data_command_records_and_reports_summary(monkeypatch, tmp_path) 
             pass
 
     monkeypatch.setattr(main, "TelemetryRecorder", FakeRecorder)
+    monkeypatch.setattr(main, "_get_local_ip", lambda: "10.0.0.94")
     # Keep the console wide enough that the long tmp_path filename is never wrapped.
     monkeypatch.setattr(main, "console", Console(width=200))
 
     result = runner.invoke(main.app, ["record"], env={"PADDOCK_CLI_DATA_DIR": str(tmp_path)})
 
     assert result.exit_code == 0
-    assert "0.0.0.0:20777" in result.stdout
+    assert "10.0.0.94:20777" in result.stdout
     assert "telemetry_fake.bin" in result.stdout
     assert "42" in result.stdout
     assert "1337" in result.stdout

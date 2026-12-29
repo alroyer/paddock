@@ -1,4 +1,5 @@
 import os
+import socket
 from pathlib import Path
 from typing import Annotated
 
@@ -21,6 +22,16 @@ def _env(name: str, default: str) -> str:
     return os.getenv(name, default)
 
 
+def _get_local_ip() -> str:
+    # A UDP connect only selects a route; it does not send any packets.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("192.0.2.1", 80))
+            return sock.getsockname()[0]
+        except OSError:
+            return socket.gethostbyname(socket.gethostname())
+
+
 @app.command(name="record")
 def record_command() -> None:
     """Record incoming UDP telemetry packets into a .bin file."""
@@ -35,8 +46,8 @@ def record_command() -> None:
         console.print(f"[bold red]✗[/] Could not bind {host}:{port} — {exc}")
         raise Exit(code=1)
 
-    bound_host, bound_port = recorder.address
-    console.print(f"[bold red]●[/] Listening on [cyan]{bound_host}:{bound_port}[/]")
+    _, bound_port = recorder.address
+    console.print(f"[bold red]●[/] Listening on [cyan]{_get_local_ip()}:{bound_port}[/]")
     console.print(f" [grey58]Writing packets to [cyan]{output_path}[/] — press [cyan]Ctrl+C[/] to stop.[/]")
 
     try:
