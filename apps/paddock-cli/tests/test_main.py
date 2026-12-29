@@ -20,7 +20,7 @@ def test_record_data_command_records_and_reports_summary(monkeypatch, tmp_path) 
         def start(self):
             return self.output_path
 
-        def run(self) -> None:
+        def run(self, callback) -> None:
             raise KeyboardInterrupt
 
         def close(self) -> None:
@@ -75,7 +75,7 @@ def test_record_data_command_uses_env_configuration(monkeypatch, tmp_path) -> No
         def start(self):
             return self.output_path
 
-        def run(self) -> None:
+        def run(self, callback) -> None:
             raise KeyboardInterrupt
 
         def close(self) -> None:

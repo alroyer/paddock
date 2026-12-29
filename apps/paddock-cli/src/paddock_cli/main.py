@@ -50,8 +50,17 @@ def record_command() -> None:
     console.print(f"[bold red]●[/] Listening on [cyan]{_get_local_ip()}:{bound_port}[/]")
     console.print(f" [grey58]Writing packets to [cyan]{output_path}[/] — press [cyan]Ctrl+C[/] to stop.[/]")
 
+    total_bytes = 0
+
+    def callback(bytes_recorded: int | None) -> None:
+        if bytes_recorded is not None:
+            nonlocal total_bytes
+            total_bytes += bytes_recorded
+            console.print(f"[grey58]Recorded [cyan]{bytes_recorded}[/] bytes ({total_bytes} total).[/]", end="\r")
+
     try:
-        recorder.run()
+        recorder.run(callback)
+
     except KeyboardInterrupt:
         console.print("\n[grey58]Interrupted — stopping.[/]")
     finally:
@@ -59,7 +68,7 @@ def record_command() -> None:
 
     stats = recorder.stats
     console.print(
-        f"[bold green]✔[/] Recorded [cyan]{stats.packets}[/] packet(s), "
+        f"\n[bold green]✔[/] Recorded [cyan]{stats.packets}[/] packet(s), "
         f"[cyan]{stats.bytes}[/] bytes → [cyan]{output_path}[/]"
     )
 

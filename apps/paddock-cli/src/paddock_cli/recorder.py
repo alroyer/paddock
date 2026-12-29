@@ -1,6 +1,7 @@
 """Record UDP telemetry datagrams into a .bin file."""
 
 import socket
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Self
@@ -84,10 +85,11 @@ class TelemetryRecorder:
         self.stats.add(len(data))
         return len(data)
 
-    def run(self) -> None:
+    def run(self, callback: Callable[[int | None], None]) -> None:
         """Record datagrams until interrupted or the socket is closed."""
         while self._socket is not None:
-            self.record_one()
+            bytes_recorded = self.record_one()
+            callback(bytes_recorded)
 
     def close(self) -> None:
         if self._socket is not None:
