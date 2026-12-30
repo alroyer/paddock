@@ -321,7 +321,7 @@ class TelemetryReceiver:
         try:
             self._socket.settimeout(timeout)
             self._socket.bind((host, port))
-        except OSError, ValueError:
+        except (OSError, ValueError):
             self._socket.close()
             raise
 
