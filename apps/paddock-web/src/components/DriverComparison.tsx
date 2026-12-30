@@ -8,7 +8,6 @@ import {
   PEDAL_SERIES,
   SPEED_SERIES,
 } from './chartConfig'
-import { formatNumber } from '../telemetry/format'
 import type { Driver, TelemetryDataset, TelemetrySample } from '../telemetry/types'
 
 type MetricKey = 'speed' | 'throttle' | 'brake' | 'gLongitudinal' | 'gLateral'
@@ -162,7 +161,7 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
         return {
           ...activeMetric.series,
           key: `car${driver.carIndex}`,
-          label: `${driver.name} · car ${driver.carIndex + 1}`,
+          label: `${driver.name} #${driver.raceNumber === null ? '' : driver.raceNumber}`,
           color: `var(--series-${colorSlot + 1})`,
           dash: DRIVER_DASH_PATTERNS[styleSlot],
         }
@@ -198,41 +197,6 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
             {metric.label}
           </button>
         ))}
-      </div>
-
-      <h3 className="comparison-subheading">Latest values</h3>
-      <div className="comparison-summary table-scroll">
-        <table>
-          <caption className="sr-only">Latest values for selected drivers</caption>
-          <thead>
-            <tr>
-              <th scope="col">Driver</th>
-              <th scope="col">Speed (km/h)</th>
-              <th scope="col">Throttle (%)</th>
-              <th scope="col">Brake (%)</th>
-              <th scope="col">Longitudinal G</th>
-              <th scope="col">Lateral G</th>
-            </tr>
-          </thead>
-          <tbody>
-            {drivers.map((driver) => {
-              const samples = samplesByDriver.get(driver.carIndex) ?? []
-              const latest = samples[samples.length - 1]
-              return (
-                <tr key={driver.carIndex}>
-                  <th scope="row">
-                    {driver.name} · car {driver.carIndex + 1}
-                  </th>
-                  <td>{latest ? formatNumber(latest.speed) : '—'}</td>
-                  <td>{latest ? formatNumber(latest.throttle * 100, 1) : '—'}</td>
-                  <td>{latest ? formatNumber(latest.brake * 100, 1) : '—'}</td>
-                  <td>{latest ? formatNumber(latest.gLongitudinal, 2) : '—'}</td>
-                  <td>{latest ? formatNumber(latest.gLateral, 2) : '—'}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
       </div>
 
       <div className="comparison-charts">

@@ -13,9 +13,9 @@ import { formatBytes, formatNumber, formatTime } from './telemetry/format'
 import type { TelemetryDataset, WorkerMessage } from './telemetry/types'
 import './App.css'
 
-function driverLabel(carIndex: number, name: string, raceNumber: number | null): string {
-  const number = raceNumber === null ? '' : ` · #${raceNumber}`
-  return `${name} · car ${carIndex + 1}${number}`
+function driverLabel(name: string, raceNumber: number | null): string {
+  const number = raceNumber === null ? '' : `#${raceNumber}`
+  return `${name} ${number}`
 }
 
 const THEME_STORAGE_KEY = 'paddock-theme'
@@ -260,8 +260,6 @@ function App() {
       })),
     [samples],
   )
-  const latest = samples[samples.length - 1]
-  const maximumSpeed = samples.reduce((maximum, sample) => Math.max(maximum, sample.speed), 0)
   const loading = status === 'reading'
   const heading =
     selectedDrivers.length > 1
@@ -415,7 +413,7 @@ function App() {
                           }}
                           aria-hidden="true"
                         />
-                        {driverLabel(driver.carIndex, driver.name, driver.raceNumber)}
+                        {driverLabel(driver.name, driver.raceNumber)}
                       </button>
                     )
                   })}
@@ -432,70 +430,25 @@ function App() {
                 </p>
               </div>
             ) : selectedCarIndices.length === 1 ? (
-              latest ? (
-                <>
-                  <div className="stats-grid" aria-label="Latest values">
-                    <article className="stat-card">
-                      <span className="stat-label">Speed</span>
-                      <strong>
-                        {formatNumber(latest.speed)} <small>km/h</small>
-                      </strong>
-                      <span className="stat-detail">
-                        Maximum: {formatNumber(maximumSpeed)} km/h
-                      </span>
-                    </article>
-                    <article className="stat-card">
-                      <span className="stat-label">Pedals</span>
-                      <strong>
-                        {formatNumber(latest.throttle * 100)} <small>% throttle</small>
-                      </strong>
-                      <span className="stat-detail">
-                        Brake: {formatNumber(latest.brake * 100)} %
-                      </span>
-                    </article>
-                    <article className="stat-card">
-                      <span className="stat-label">Longitudinal acceleration</span>
-                      <strong>
-                        {formatNumber(latest.gLongitudinal, 2)} <small>g</small>
-                      </strong>
-                      <span className="stat-detail">
-                        Lateral: {formatNumber(latest.gLateral, 2)} g
-                      </span>
-                    </article>
-                    <article className="stat-card">
-                      <span className="stat-label">Suspension · raw values</span>
-                      <strong>
-                        {latest.suspensionAcceleration === null
-                          ? '—'
-                          : formatNumber(latest.suspensionAcceleration, 2)}
-                      </strong>
-                      <span className="stat-detail">
-                        Average of 4 wheels · file units
-                      </span>
-                    </article>
-                  </div>
-
-                  <div className="chart-grid-wide">
-                    <LineChart
-                      title="Speed"
-                      description="Vehicle speed in km/h throughout the session."
-                      data={chartData}
-                      series={SPEED_SERIES}
-                    />
-                  </div>
-                  <div className="chart-grid-wide">
-                    <LineChart
-                      title="Pedals"
-                      description="Throttle and brake pedal positions, in percent."
-                      data={chartData}
-                      series={PEDAL_SERIES}
-                      yDomain={PEDAL_DOMAIN}
-                    />
-                  </div>
-                </>
-              ) : (
-                <p className="chart-empty">No data for this driver.</p>
-              )
+              <>
+                <div className="chart-grid-wide">
+                  <LineChart
+                    title="Speed"
+                    description="Vehicle speed in km/h throughout the session."
+                    data={chartData}
+                    series={SPEED_SERIES}
+                  />
+                </div>
+                <div className="chart-grid-wide">
+                  <LineChart
+                    title="Pedals"
+                    description="Throttle and brake pedal positions, in percent."
+                    data={chartData}
+                    series={PEDAL_SERIES}
+                    yDomain={PEDAL_DOMAIN}
+                  />
+                </div>
+              </>
             ) : (
               <DriverComparison dataset={dataset} drivers={selectedDrivers} />
             )}
