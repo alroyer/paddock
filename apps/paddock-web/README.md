@@ -2,6 +2,8 @@
 
 A React + TypeScript + Vite prototype for exploring a local F1 telemetry JSONL recording.
 
+Part of the [paddock](../../README.md) monorepo; it consumes the `.jsonl` files produced by [paddock-cli convert](../../apps/paddock-cli).
+
 ## Run
 
 ```bash

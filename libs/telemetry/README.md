@@ -5,6 +5,8 @@ Python data structures for F1 26 UDP telemetry data.
 This library provides Python classes that mirror the C++ telemetry structures
 used in F1 26 games for UDP communication. It's designed to be used with the F1 26 UDP protocol to parse and work with telemetry data sent by the game.
 
+Part of the [paddock](../../README.md) monorepo; it powers the `record` and `convert` commands of [paddock-cli](../../apps/paddock-cli).
+
 ## Installation
 
 ```bash
@@ -88,6 +90,12 @@ This library provides Python dataclasses that mirror the C++ structures in the F
 - `TeamId`: Enum mapping protocol team IDs to team names and seasons
 - `TrackId`: Enum mapping protocol track IDs to circuit names
 - `EVENT_CODES`: Dictionary mapping event names to their 4-character codes
+
+## Tests
+
+```bash
+uv run pytest
+```
 
 ## License
 
