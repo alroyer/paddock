@@ -555,6 +555,19 @@
   margin-top: 12px;
 }
 
+.chart-header-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+/* Band shown while dragging to pick a zoom window. */
+.chart-zoom-selection {
+  fill: var(--accent);
+  opacity: 0.14;
+}
+
 .chart-canvas {
   margin-top: 12px;
   min-width: 0;

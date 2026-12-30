@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import { formatNumber, formatTime } from '../telemetry/format'
-import { downsampleChartData } from './chartData'
+import { downsampleChartData, sliceByTimeRange } from './chartData'
 import type { ChartDatum } from './chartData'
 
 export type { ChartDatum } from './chartData'
@@ -167,17 +167,42 @@ export function LineChart({
 }: LineChartProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const [showTable, setShowTable] = useState(false)
+  // Zoom window as [start, end] session times, tied to the dataset it was
+  // picked from. A new dataset (metric switch, driver change, new file)
+  // invalidates it during render — no effect needed.
+  const [zoom, setZoom] = useState<{
+    source: ChartDatum[]
+    range: [number, number]
+  } | null>(null)
+  const viewRange = zoom !== null && zoom.source === data ? zoom.range : null
+  // Selection band while the user drags to pick a new window.
+  const [dragRange, setDragRange] = useState<[number, number] | null>(null)
+  const dragAnchorTime = useRef<number | null>(null)
+
+  const fullRange = useMemo<[number, number]>(() => {
+    if (data.length === 0) return [0, 1]
+    const low = xDomain?.[0] ?? data[0].time
+    const high = xDomain?.[1] ?? data[data.length - 1].time
+    return high > low ? [low, high] : [low, low + 1]
+  }, [data, xDomain])
+
+  // Zoom filters the data before downsampling, so a zoomed-in view renders the
+  // original measurements instead of the global 1200-point summary.
+  const visibleData = useMemo(
+    () => (viewRange ? sliceByTimeRange(data, viewRange[0], viewRange[1]) : data),
+    [data, viewRange],
+  )
 
   const chartData = useMemo(
-    () => downsampleChartData(data, series.map((item) => item.key)),
-    [data, series],
+    () => downsampleChartData(visibleData, series.map((item) => item.key)),
+    [visibleData, series],
   )
 
   const geometry = useMemo(() => {
     if (chartData.length === 0) return null
 
-    const xMin = xDomain?.[0] ?? chartData[0].time
-    const xMax = xDomain?.[1] ?? chartData[chartData.length - 1].time
+    const xMin = viewRange ? viewRange[0] : (xDomain?.[0] ?? chartData[0].time)
+    const xMax = viewRange ? viewRange[1] : (xDomain?.[1] ?? chartData[chartData.length - 1].time)
     const safeXMax = xMax > xMin ? xMax : xMin + 1
     let rawMin = Number.POSITIVE_INFINITY
     let rawMax = Number.NEGATIVE_INFINITY
@@ -222,26 +247,71 @@ export function LineChart({
     )
 
     return { xMin, xMax: safeXMax, yMin, yMax, x, y, xTicks, yTicks }
-  }, [chartData, series, yDomain, xDomain])
+  }, [chartData, series, yDomain, xDomain, viewRange])
 
   const safeActiveIndex =
     activeIndex !== null && activeIndex < chartData.length ? activeIndex : null
   const activePoint = safeActiveIndex === null ? null : chartData[safeActiveIndex]
 
-  const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!geometry || chartData.length === 0) return
+  // Convert a pointer position to a session time, clamped to the plot area.
+  const timeAtPointer = (event: ReactPointerEvent<SVGSVGElement>): number | null => {
+    if (!geometry) return null
     const bounds = event.currentTarget.getBoundingClientRect()
-    if (bounds.width === 0) return
+    if (bounds.width === 0) return null
     const svgX = ((event.clientX - bounds.left) / bounds.width) * WIDTH
-    const plotX = Math.min(
-      Math.max(svgX, MARGIN.left),
-      MARGIN.left + PLOT_WIDTH,
-    )
-    const targetTime =
+    const plotX = Math.min(Math.max(svgX, MARGIN.left), MARGIN.left + PLOT_WIDTH)
+    return (
       geometry.xMin +
       ((plotX - MARGIN.left) / PLOT_WIDTH) * (geometry.xMax - geometry.xMin)
+    )
+  }
+
+  const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!geometry || chartData.length === 0) return
+    const targetTime = timeAtPointer(event)
+    if (targetTime === null) return
+    if (dragAnchorTime.current !== null) {
+      const anchor = dragAnchorTime.current
+      setDragRange([Math.min(anchor, targetTime), Math.max(anchor, targetTime)])
+    }
     setActiveIndex(nearestIndex(chartData, targetTime))
   }
+
+  const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0 || !geometry) return
+    const targetTime = timeAtPointer(event)
+    if (targetTime === null) return
+    dragAnchorTime.current = targetTime
+    setDragRange([targetTime, targetTime])
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const handlePointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const anchor = dragAnchorTime.current
+    dragAnchorTime.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    setDragRange(null)
+    if (anchor === null || !geometry || chartData.length === 0) return
+
+    const endTime = timeAtPointer(event)
+    if (endTime === null) return
+    const clampedAnchor = Math.max(fullRange[0], Math.min(fullRange[1], anchor))
+    const low = Math.max(fullRange[0], Math.min(clampedAnchor, endTime))
+    const high = Math.min(fullRange[1], Math.max(clampedAnchor, endTime))
+    // Ignore tiny drags (a click, not a selection): require ~6 viewBox pixels.
+    const minSpan = ((geometry.xMax - geometry.xMin) * 6) / PLOT_WIDTH
+    if (high - low <= minSpan) return
+    setZoom({ source: data, range: [low, high] })
+  }
+
+  const cancelDrag = () => {
+    dragAnchorTime.current = null
+    setDragRange(null)
+  }
+
+  const resetZoom = () => setZoom(null)
 
   const handleKeyDown = (event: ReactKeyboardEvent<SVGRectElement>) => {
     if (!geometry || chartData.length === 0) return
@@ -251,7 +321,11 @@ export function LineChart({
       nextIndex = Math.min(chartData.length - 1, nextIndex + 1)
     } else if (event.key === 'Home') nextIndex = 0
     else if (event.key === 'End') nextIndex = chartData.length - 1
-    else return
+    else if (event.key === 'Escape' && viewRange) {
+      event.preventDefault()
+      resetZoom()
+      return
+    } else return
     event.preventDefault()
     setActiveIndex(nextIndex)
   }
@@ -293,14 +367,26 @@ export function LineChart({
           <h2 className="chart-title">{title}</h2>
           <p className="chart-description">{description}</p>
         </div>
-        <button
-          type="button"
-          className="table-toggle"
-          aria-expanded={showTable}
-          onClick={() => setShowTable((open) => !open)}
-        >
-          {showTable ? 'Hide table' : 'View data'}
-        </button>
+        <div className="chart-header-actions">
+          {viewRange && (
+            <button
+              type="button"
+              className="table-toggle"
+              onClick={resetZoom}
+              title="Show the full time range (or double-click the chart)"
+            >
+              Reset zoom
+            </button>
+          )}
+          <button
+            type="button"
+            className="table-toggle"
+            aria-expanded={showTable}
+            onClick={() => setShowTable((open) => !open)}
+          >
+            {showTable ? 'Hide table' : 'View data'}
+          </button>
+        </div>
       </div>
 
       {series.length > 1 && (
@@ -331,10 +417,10 @@ export function LineChart({
         </ul>
       )}
 
-      {chartData.length < data.length && (
+      {chartData.length < visibleData.length && (
         <p className="chart-sampling-note">
-          {formatNumber(chartData.length)} points shown out of {formatNumber(data.length)} for
-          performance. The table retains all measurements.
+          {formatNumber(chartData.length)} points shown out of{' '}
+          {formatNumber(visibleData.length)} for performance. The table retains all measurements.
         </p>
       )}
 
@@ -344,7 +430,13 @@ export function LineChart({
           role="group"
           aria-label={`${title}. ${description}`}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => setActiveIndex(null)}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={cancelDrag}
+          onPointerLeave={() => {
+            if (dragAnchorTime.current === null) setActiveIndex(null)
+          }}
+          onDoubleClick={resetZoom}
         >
           <title>{title}</title>
           <desc>{description}</desc>
@@ -411,6 +503,26 @@ export function LineChart({
               strokeLinejoin="round"
             />
           ))}
+          {dragRange &&
+            (() => {
+              // Clamp to the plot area: a dataset change mid-drag could leave
+              // stale times outside the current domain.
+              const plotLeft = MARGIN.left
+              const plotRight = WIDTH - MARGIN.right
+              const x0 = Math.min(Math.max(geometry.x(dragRange[0]), plotLeft), plotRight)
+              const x1 = Math.min(Math.max(geometry.x(dragRange[1]), plotLeft), plotRight)
+              if (x1 - x0 < 1) return null
+              return (
+                <rect
+                  x={x0}
+                  y={MARGIN.top}
+                  width={x1 - x0}
+                  height={PLOT_HEIGHT}
+                  className="chart-zoom-selection"
+                  pointerEvents="none"
+                />
+              )
+            })()}
           {activePoint && (
             <g pointerEvents="none">
               <line

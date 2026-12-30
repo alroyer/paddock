@@ -65,6 +65,49 @@ function extremaIndices(
 }
 
 /**
+ * Return the points whose time falls within [min, max]. Assumes the data is
+ * sorted by time (the parser guarantees it) and uses binary search, so it
+ * stays cheap even for long sessions.
+ */
+export function sliceByTimeRange(
+  data: ChartDatum[],
+  min: number,
+  max: number,
+): ChartDatum[] {
+  if (data.length === 0) return data
+
+  let low = 0
+  let high = data.length - 1
+  let start = data.length
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    if (data[middle].time >= min) {
+      start = middle
+      high = middle - 1
+    } else {
+      low = middle + 1
+    }
+  }
+  if (start === data.length) return []
+
+  low = start
+  high = data.length - 1
+  let end = -1
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    if (data[middle].time <= max) {
+      end = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  if (end < start) return []
+
+  return data.slice(start, end + 1)
+}
+
+/**
  * Keep the shape of every series while reducing the number of SVG points.
  * Each bucket contributes its endpoints and the minimum/maximum point of each
  * series. Missing values are ignored. The caller still has the original data

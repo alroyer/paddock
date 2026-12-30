@@ -3,14 +3,5 @@
     // Hover to view descriptions of existing attributes.
     // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "paddock-cli",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "paddock_cli.main",
-            "cwd": "${workspaceFolder}",
-            "consoleName": "paddock-cli"
-        }
-    ]
+    "configurations": []
 }

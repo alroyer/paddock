@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   DEFAULT_MAX_CHART_POINTS,
   downsampleChartData,
+  sliceByTimeRange,
 } from '../src/components/chartData.ts'
 
 function makeData(length = 1000) {
@@ -65,6 +66,24 @@ test('returns small series without copying them and handles empty input', () => 
   assert.equal(downsampleChartData(data, ['speed'], 100), data)
   assert.deepEqual(downsampleChartData([], ['speed']), [])
   assert.ok(DEFAULT_MAX_CHART_POINTS > 0)
+})
+
+test('slices time-ordered data by range with binary search', () => {
+  const data = makeData(1000)
+
+  assert.deepEqual(sliceByTimeRange(data, 100, 199), data.slice(100, 200))
+  // Boundaries are inclusive.
+  assert.equal(sliceByTimeRange(data, 0, 0).length, 1)
+  assert.equal(sliceByTimeRange(data, 0, 0)[0], data[0])
+  assert.equal(sliceByTimeRange(data, 999, 1000).length, 1)
+  assert.equal(sliceByTimeRange(data, 999, 1000)[0], data[999])
+  // Full range returns everything.
+  assert.equal(sliceByTimeRange(data, 0, 999).length, 1000)
+  // Range outside the data.
+  assert.deepEqual(sliceByTimeRange(data, 2000, 3000), [])
+  assert.deepEqual(sliceByTimeRange(data, -100, -1), [])
+  // Empty input.
+  assert.deepEqual(sliceByTimeRange([], 0, 10), [])
 })
 
 test('ignores missing values while preserving sparse series extrema', () => {
