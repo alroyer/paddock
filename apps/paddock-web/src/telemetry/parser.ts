@@ -170,7 +170,7 @@ export class TelemetryAccumulator {
     const lastTime = samples[samples.length - 1]?.time ?? firstTime
 
     return {
-      drivers: drivers.sort((a, b) => a.carIndex - b.carIndex),
+      drivers: drivers.sort((a, b) => a.name.localeCompare(b.name)),
       samples,
       playerCarIndex: this.playerCarIndex,
       sourceName,
