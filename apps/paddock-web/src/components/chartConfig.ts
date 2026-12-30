@@ -48,3 +48,7 @@ export const G_SERIES: ChartSeries[] = [
 ]
 
 export const PEDAL_DOMAIN: [number, number] = [0, 100]
+
+// The parser supports at most 24 cars. After the first eight colors, use a
+// different dash pattern instead of generating or cycling through new hues.
+export const DRIVER_COLOR_SLOTS = 8

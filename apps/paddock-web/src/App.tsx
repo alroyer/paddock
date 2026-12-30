@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DriverComparison } from './components/DriverComparison'
 import { FileImport } from './components/FileImport'
 import { LineChart } from './components/LineChart'
 import type { ChartDatum } from './components/LineChart'
 import {
+  DRIVER_COLOR_SLOTS,
   PEDAL_DOMAIN,
   PEDAL_SERIES,
   SPEED_SERIES,
@@ -17,6 +18,54 @@ function driverLabel(carIndex: number, name: string, raceNumber: number | null):
   return `${name} · car ${carIndex + 1}${number}`
 }
 
+const THEME_STORAGE_KEY = 'paddock-theme'
+
+function initialTheme(): 'light' | 'dark' {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (stored === 'light' || stored === 'dark') return stored
+  } catch {
+    // Storage unavailable (private mode, etc.): fall through to the system theme.
+  }
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
+
+function SunIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4" />
+    </svg>
+  )
+}
+
+function MoonIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+    </svg>
+  )
+}
+
 function App() {
   const [dataset, setDataset] = useState<TelemetryDataset | null>(null)
   const [selectedCarIndices, setSelectedCarIndices] = useState<number[]>([])
@@ -26,11 +75,19 @@ function App() {
   const [progressLines, setProgressLines] = useState(0)
   const [progressBytes, setProgressBytes] = useState(0)
   const [progressTotalBytes, setProgressTotalBytes] = useState(0)
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark')
+  const [theme, setTheme] = useState<'light' | 'dark'>(initialTheme)
+  const [dropActive, setDropActive] = useState(false)
   const workerRef = useRef<Worker | null>(null)
+  const dragDepth = useRef(0)
+  const busyRef = useRef(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+    } catch {
+      // Storage unavailable: the theme still applies for this session.
+    }
   }, [theme])
 
   useEffect(
@@ -41,7 +98,7 @@ function App() {
     [],
   )
 
-  const handleFile = (file: File) => {
+  const handleFile = useCallback((file: File) => {
     if (!file) return
     workerRef.current?.terminate()
     setStatus('reading')
@@ -98,7 +155,61 @@ function App() {
       setStatus('error')
     }
     worker.postMessage({ type: 'parse', file, sourceName: file.name })
-  }
+  }, [])
+
+  useEffect(() => {
+    busyRef.current = status === 'reading'
+  }, [status])
+
+  // Accept file drops anywhere in the window, not only in the intro drop zone.
+  useEffect(() => {
+    const isFileDrag = (event: DragEvent) =>
+      Array.from(event.dataTransfer?.types ?? []).includes('Files')
+
+    const onDragEnter = (event: DragEvent) => {
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+      dragDepth.current += 1
+      setDropActive(true)
+    }
+    const onDragOver = (event: DragEvent) => {
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+    }
+    const onDragLeave = () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setDropActive(false)
+    }
+    const onDragEnd = () => {
+      dragDepth.current = 0
+      setDropActive(false)
+    }
+    const onDrop = (event: DragEvent) => {
+      event.preventDefault()
+      dragDepth.current = 0
+      setDropActive(false)
+      if (busyRef.current) return
+      const file = event.dataTransfer?.files?.[0]
+      if (file) handleFile(file)
+    }
+
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('dragend', onDragEnd)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('dragend', onDragEnd)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [handleFile])
+
+  const selectAllDrivers = () =>
+    setSelectedCarIndices(dataset ? dataset.drivers.map((driver) => driver.carIndex) : [])
+  const clearDrivers = () => setSelectedCarIndices([])
 
   const cancelImport = () => {
     workerRef.current?.terminate()
@@ -178,7 +289,8 @@ function App() {
             aria-pressed={theme === 'dark'}
             onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
           >
-            {theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
           </button>
         </div>
       </header>
@@ -263,27 +375,62 @@ function App() {
               <div className="driver-filter">
                 <div className="driver-filter-heading">
                   <span>Drivers</span>
-                  <span>{selectedCarIndices.length} selected</span>
+                  <span className="driver-filter-actions">
+                    <span className="driver-filter-count">
+                      {formatNumber(selectedCarIndices.length)} selected
+                    </span>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={selectAllDrivers}
+                      disabled={selectedCarIndices.length === dataset.drivers.length}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={clearDrivers}
+                      disabled={selectedCarIndices.length === 0}
+                    >
+                      Clear
+                    </button>
+                  </span>
                 </div>
-                <div className="driver-options">
-                  {dataset.drivers.map((driver) => (
-                    <label className="driver-option" key={driver.carIndex}>
-                      <input
-                        type="checkbox"
-                        checked={selectedCarIndices.includes(driver.carIndex)}
-                        onChange={() => toggleDriver(driver.carIndex)}
-                      />
-                      <span>
+                <div className="driver-options" role="group" aria-label="Drivers to display">
+                  {dataset.drivers.map((driver, index) => {
+                    const selected = selectedCarIndices.includes(driver.carIndex)
+                    return (
+                      <button
+                        type="button"
+                        key={driver.carIndex}
+                        className={`driver-chip${selected ? ' driver-chip-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleDriver(driver.carIndex)}
+                      >
+                        <span
+                          className="driver-chip-dot"
+                          style={{
+                            background: `var(--series-${(index % DRIVER_COLOR_SLOTS) + 1})`,
+                          }}
+                          aria-hidden="true"
+                        />
                         {driverLabel(driver.carIndex, driver.name, driver.raceNumber)}
-                      </span>
-                    </label>
-                  ))}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
 
             {selectedCarIndices.length === 0 ? (
-              <p className="chart-empty">Select at least one driver.</p>
+              <div className="empty-state">
+                <p className="empty-state-title">No driver selected</p>
+                <p className="empty-state-copy">
+                  Pick one driver above to see speed, pedals and G forces — or select several to
+                  compare them on shared scales.
+                </p>
+              </div>
             ) : selectedCarIndices.length === 1 ? (
               latest ? (
                 <>
@@ -367,6 +514,20 @@ function App() {
           </section>
         )}
       </main>
+
+      {dropActive && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <span className="drop-overlay-icon" aria-hidden="true">
+              ⌁
+            </span>
+            <p className="drop-overlay-title">Drop to import</p>
+            <p className="drop-overlay-copy">
+              Release the JSONL file anywhere to analyze it.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

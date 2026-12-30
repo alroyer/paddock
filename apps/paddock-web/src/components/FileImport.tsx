@@ -13,6 +13,9 @@ export function FileImport({ onFile, busy = false, compact = false }: FileImport
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
+    // Stop the event so the window-level drop handler in App does not import
+    // the same file twice.
+    event.stopPropagation()
     setDragging(false)
     const file = event.dataTransfer.files[0]
     if (file && !busy) onFile(file)

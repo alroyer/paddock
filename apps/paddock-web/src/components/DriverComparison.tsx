@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { LineChart } from './LineChart'
 import type { ChartDatum, ChartSeries } from './LineChart'
 import {
+  DRIVER_COLOR_SLOTS,
   G_SERIES,
   PEDAL_DOMAIN,
   PEDAL_SERIES,
@@ -59,9 +60,6 @@ const METRICS: Metric[] = [
   },
 ]
 
-const DRIVER_COLOR_SLOTS = 8
-// The parser supports at most 24 cars. After the first eight colors, use a
-// different dash pattern instead of generating or cycling through new hues.
 const DRIVER_DASH_PATTERNS: (string | undefined)[] = [undefined, '6 4', '2 3']
 
 function toChartDatum(sample: TelemetrySample): ChartDatum {
