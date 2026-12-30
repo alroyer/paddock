@@ -498,9 +498,9 @@
 }
 
 .legend-swatch {
-  border-radius: 2px;
   display: inline-block;
-  height: 3px;
+  flex: 0 0 auto;
+  height: 8px;
   width: 20px;
 }
 
@@ -731,26 +731,11 @@
 }
 
 .comparison-charts {
-  display: grid;
-  gap: 18px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: block;
 }
 
 .comparison-charts .chart-card {
-  padding: 16px;
-}
-
-.comparison-charts .chart-header {
-  flex-direction: column;
-  gap: 8px;
-}
-
-.comparison-charts .table-toggle {
-  align-self: flex-start;
-}
-
-.comparison-charts .chart-description {
-  min-height: 36px;
+  padding: 20px;
 }
 
 @media (max-width: 1050px) {

@@ -110,7 +110,8 @@ function ChartDataTable({
   )
 }
 
-function displayValue(series: ChartSeries, value: number): string {
+function displayValue(series: ChartSeries, value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   if (series.format) return series.format(value)
   const decimals = Math.abs(value) >= 100 ? 0 : Math.abs(value) >= 10 ? 1 : 2
   return `${value.toFixed(decimals)} ${series.unit}`.trim()
@@ -140,12 +141,20 @@ function makePath(
   x: (time: number) => number,
   y: (value: number) => number,
 ): string {
-  return data
-    .map((point, index) => {
-      const command = index === 0 ? 'M' : 'L'
-      return `${command} ${x(point.time).toFixed(2)} ${y(point[seriesKey]).toFixed(2)}`
-    })
-    .join(' ')
+  const commands: string[] = []
+  let hasPoint = false
+
+  for (const point of data) {
+    const value = point[seriesKey]
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    const command = hasPoint ? 'L' : 'M'
+    commands.push(`${command} ${x(point.time).toFixed(2)} ${y(value).toFixed(2)}`)
+    hasPoint = true
+  }
+
+  // A driver can have measurements at different timestamps. Connect only its
+  // actual measurements instead of inventing values for the other drivers' rows.
+  return commands.join(' ')
 }
 
 export function LineChart({
@@ -176,7 +185,7 @@ export function LineChart({
     for (const point of chartData) {
       for (const item of series) {
         const value = point[item.key]
-        if (!Number.isFinite(value)) continue
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue
         rawMin = Math.min(rawMin, value)
         rawMax = Math.max(rawMax, value)
       }
@@ -262,8 +271,13 @@ export function LineChart({
   }
 
   const activeX = activePoint ? geometry.x(activePoint.time) : 0
-  const tooltipWidth = 260
-  const tooltipHeight = 42 + series.length * 23
+  // Keep large comparison legends' tooltips inside the chart. Multi-column
+  // tooltips also leave room for long driver names and values.
+  const tooltipColumns = Math.min(3, Math.max(1, Math.ceil(series.length / 8)))
+  const tooltipRows = Math.ceil(series.length / tooltipColumns)
+  const tooltipColumnWidth = 280
+  const tooltipWidth = tooltipColumnWidth * tooltipColumns
+  const tooltipHeight = 42 + tooltipRows * 23
   const tooltipX = activePoint
     ? Math.min(
         Math.max(activeX + 14, MARGIN.left),
@@ -293,11 +307,24 @@ export function LineChart({
         <ul className="chart-legend" aria-label="Legend">
           {series.map((item) => (
             <li key={item.key}>
-              <span
+              <svg
                 className="legend-swatch"
-                style={{ backgroundColor: item.color }}
+                width="20"
+                height="8"
+                viewBox="0 0 20 8"
                 aria-hidden="true"
-              />
+              >
+                <line
+                  x1="1"
+                  y1="4"
+                  x2="19"
+                  y2="4"
+                  stroke={item.color}
+                  strokeWidth="2"
+                  strokeDasharray={item.dash}
+                  strokeLinecap="round"
+                />
+              </svg>
               {item.label}
             </li>
           ))}
@@ -403,22 +430,30 @@ export function LineChart({
                 <text x={14} y={23} className="chart-tooltip-time">
                   {formatTime(activePoint.time, 1)}
                 </text>
-                {series.map((item, index) => (
-                  <g key={item.key} transform={`translate(14 ${47 + index * 23})`}>
-                    <line
-                      x1={0}
-                      x2={18}
-                      y1={-4}
-                      y2={-4}
-                      stroke={item.color}
-                      strokeWidth={3}
-                      strokeLinecap="round"
-                    />
-                    <text x={27} y={0} className="chart-tooltip-text">
-                      {item.label}: {displayValue(item, activePoint[item.key])}
-                    </text>
-                  </g>
-                ))}
+                {series.map((item, index) => {
+                  const column = index % tooltipColumns
+                  const row = Math.floor(index / tooltipColumns)
+                  return (
+                    <g
+                      key={item.key}
+                      transform={`translate(${14 + column * tooltipColumnWidth} ${47 + row * 23})`}
+                    >
+                      <line
+                        x1={0}
+                        x2={18}
+                        y1={-4}
+                        y2={-4}
+                        stroke={item.color}
+                        strokeWidth={3}
+                        strokeDasharray={item.dash}
+                        strokeLinecap="round"
+                      />
+                      <text x={27} y={0} className="chart-tooltip-text">
+                        {item.label}: {displayValue(item, activePoint[item.key])}
+                      </text>
+                    </g>
+                  )
+                })}
               </g>
             </g>
           )}

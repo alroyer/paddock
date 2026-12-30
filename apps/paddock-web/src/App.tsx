@@ -4,7 +4,6 @@ import { FileImport } from './components/FileImport'
 import { LineChart } from './components/LineChart'
 import type { ChartDatum } from './components/LineChart'
 import {
-  G_SERIES,
   PEDAL_DOMAIN,
   PEDAL_SERIES,
   SPEED_SERIES,
@@ -74,13 +73,13 @@ function App() {
         const drivers = message.dataset.drivers
         const preferredCar =
           message.dataset.playerCarIndex !== null &&
-          drivers.some((driver) => driver.carIndex === message.dataset.playerCarIndex)
+            drivers.some((driver) => driver.carIndex === message.dataset.playerCarIndex)
             ? message.dataset.playerCarIndex
             : drivers.find((driver) =>
-                message.dataset.samples.some(
-                  (sample) => sample.carIndex === driver.carIndex,
-                ),
-              )?.carIndex ?? message.dataset.samples[0]?.carIndex ?? null
+              message.dataset.samples.some(
+                (sample) => sample.carIndex === driver.carIndex,
+              ),
+            )?.carIndex ?? message.dataset.samples[0]?.carIndex ?? null
         setSelectedCarIndices(preferredCar === null ? [] : [preferredCar])
         setStatus('ready')
         setProgress(100)
@@ -248,7 +247,7 @@ function App() {
                     ? `${selectedDrivers.length} drivers · shared scales`
                     : selectedDriver
                       ? `Car ${selectedDriver.carIndex + 1}${selectedDriver.raceNumber === null ? '' : ` · #${selectedDriver.raceNumber}`}`
-                      : 'Select a driver'}
+                      : 'Select a driver or compare multiple drivers.'}
                 </p>
               </div>
               <div className="file-summary">
@@ -281,9 +280,6 @@ function App() {
                   ))}
                 </div>
               </div>
-              <p className="filter-note">
-                Select multiple drivers to compare. Comparison charts use shared scales.
-              </p>
             </div>
 
             {selectedCarIndices.length === 0 ? (
@@ -332,13 +328,15 @@ function App() {
                     </article>
                   </div>
 
-                  <div className="chart-grid">
+                  <div className="chart-grid-wide">
                     <LineChart
                       title="Speed"
                       description="Vehicle speed in km/h throughout the session."
                       data={chartData}
                       series={SPEED_SERIES}
                     />
+                  </div>
+                  <div className="chart-grid-wide">
                     <LineChart
                       title="Pedals"
                       description="Throttle and brake pedal positions, in percent."
@@ -346,14 +344,6 @@ function App() {
                       series={PEDAL_SERIES}
                       yDomain={PEDAL_DOMAIN}
                     />
-                    <div className="chart-card-wide">
-                      <LineChart
-                        title="G forces"
-                        description="Longitudinal and lateral acceleration, in g. The zero line is highlighted."
-                        data={chartData}
-                        series={G_SERIES}
-                      />
-                    </div>
                   </div>
                 </>
               ) : (

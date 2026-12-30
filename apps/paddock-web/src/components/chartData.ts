@@ -1,6 +1,6 @@
 export interface ChartDatum {
   time: number
-  [key: string]: number
+  [key: string]: number | null
 }
 
 export const DEFAULT_MAX_CHART_POINTS = 1200
@@ -37,10 +37,38 @@ function evenlySample(
   return [...indices].sort((a, b) => a - b).map((index) => data[index])
 }
 
+function extremaIndices(
+  data: ChartDatum[],
+  key: string,
+  start: number,
+  end: number,
+): [number | null, number | null] {
+  let minimumIndex: number | null = null
+  let maximumIndex: number | null = null
+  let minimum = Number.POSITIVE_INFINITY
+  let maximum = Number.NEGATIVE_INFINITY
+
+  for (let index = start; index < end; index += 1) {
+    const value = data[index][key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    if (value < minimum) {
+      minimum = value
+      minimumIndex = index
+    }
+    if (value > maximum) {
+      maximum = value
+      maximumIndex = index
+    }
+  }
+
+  return [minimumIndex, maximumIndex]
+}
+
 /**
  * Keep the shape of every series while reducing the number of SVG points.
  * Each bucket contributes its endpoints and the minimum/maximum point of each
- * series. The caller still has the original data for tables and statistics.
+ * series. Missing values are ignored. The caller still has the original data
+ * for tables and statistics.
  */
 export function downsampleChartData(
   data: ChartDatum[],
@@ -66,14 +94,9 @@ export function downsampleChartData(
     selected.add(end - 1)
 
     for (const key of seriesKeys) {
-      let minimumIndex = start
-      let maximumIndex = start
-      for (let index = start + 1; index < end; index += 1) {
-        if (data[index][key] < data[minimumIndex][key]) minimumIndex = index
-        if (data[index][key] > data[maximumIndex][key]) maximumIndex = index
-      }
-      selected.add(minimumIndex)
-      selected.add(maximumIndex)
+      const [minimumIndex, maximumIndex] = extremaIndices(data, key, start, end)
+      if (minimumIndex !== null) selected.add(minimumIndex)
+      if (maximumIndex !== null) selected.add(maximumIndex)
     }
   }
 
@@ -83,13 +106,9 @@ export function downsampleChartData(
   if (indices.length > limit) {
     const requiredIndices = [0, data.length - 1]
     for (const key of seriesKeys) {
-      let minimumIndex = 0
-      let maximumIndex = 0
-      for (let index = 1; index < data.length; index += 1) {
-        if (data[index][key] < data[minimumIndex][key]) minimumIndex = index
-        if (data[index][key] > data[maximumIndex][key]) maximumIndex = index
-      }
-      requiredIndices.push(minimumIndex, maximumIndex)
+      const [minimumIndex, maximumIndex] = extremaIndices(data, key, 0, data.length)
+      if (minimumIndex !== null) requiredIndices.push(minimumIndex)
+      if (maximumIndex !== null) requiredIndices.push(maximumIndex)
     }
     return evenlySample(data, limit, requiredIndices)
   }

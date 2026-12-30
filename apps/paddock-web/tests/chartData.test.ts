@@ -66,3 +66,25 @@ test('returns small series without copying them and handles empty input', () => 
   assert.deepEqual(downsampleChartData([], ['speed']), [])
   assert.ok(DEFAULT_MAX_CHART_POINTS > 0)
 })
+
+test('ignores missing values while preserving sparse series extrema', () => {
+  const data = Array.from({ length: 100 }, (_, index) => ({
+    time: index,
+    car0: index % 3 === 0 ? index : null,
+    car1: index % 5 === 0 ? -index : null,
+  }))
+  const sampled = downsampleChartData(data, ['car0', 'car1'], 30)
+
+  assert.ok(sampled.length > 0)
+  assert.ok(sampled.length <= 30)
+  const car0Values = data.flatMap((point) =>
+    point.car0 === null ? [] : [point.car0],
+  )
+  const car1Values = data.flatMap((point) =>
+    point.car1 === null ? [] : [point.car1],
+  )
+  assert.ok(sampled.some((point) => point.car0 === Math.min(...car0Values)))
+  assert.ok(sampled.some((point) => point.car0 === Math.max(...car0Values)))
+  assert.ok(sampled.some((point) => point.car1 === Math.min(...car1Values)))
+  assert.ok(sampled.some((point) => point.car1 === Math.max(...car1Values)))
+})

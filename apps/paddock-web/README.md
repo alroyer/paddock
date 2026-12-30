@@ -20,7 +20,7 @@ Open the URL shown by Vite, then select a `.jsonl` file or drag it into the drop
 
 Packets are grouped by `overall_frame_identifier` (with `frame_identifier` as a fallback), session, and car index. This prevents frames from being merged when the game rewinds. G forces are converted from UDP milli-g values (`value / 1000`). The speed, pedal, and G charts each have a table view, a tooltip, and keyboard navigation. The button in the top-right corner switches themes.
 
-Select one or more drivers using the checkboxes. With multiple drivers, choose a metric in the comparison view: each driver gets their own chart and the time and value scales are shared. A table also summarizes the latest values.
+Select one or more drivers using the checkboxes. With multiple drivers, choose a metric in the comparison view: each driver gets its own line on one shared chart, with shared time and value scales. A table also summarizes the latest values.
 
 ## Performance
 

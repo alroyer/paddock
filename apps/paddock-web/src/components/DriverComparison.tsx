@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { LineChart } from './LineChart'
-import type { ChartSeries } from './LineChart'
+import type { ChartDatum, ChartSeries } from './LineChart'
 import {
   G_SERIES,
   PEDAL_DOMAIN,
@@ -18,6 +18,8 @@ type Metric = {
   series: ChartSeries
   domain: 'speed' | 'pedals' | 'g'
 }
+
+type ComparisonRow = ChartDatum & { frame: number }
 
 const METRICS: Metric[] = [
   {
@@ -57,15 +59,20 @@ const METRICS: Metric[] = [
   },
 ]
 
-function toChartData(samples: TelemetrySample[]) {
-  return samples.map((sample) => ({
+const DRIVER_COLOR_SLOTS = 8
+// The parser supports at most 24 cars. After the first eight colors, use a
+// different dash pattern instead of generating or cycling through new hues.
+const DRIVER_DASH_PATTERNS: (string | undefined)[] = [undefined, '6 4', '2 3']
+
+function toChartDatum(sample: TelemetrySample): ChartDatum {
+  return {
     time: sample.time,
     speed: sample.speed,
     throttle: sample.throttle * 100,
     brake: sample.brake * 100,
     gLongitudinal: sample.gLongitudinal,
     gLateral: sample.gLateral,
-  }))
+  }
 }
 
 type DriverComparisonProps = {
@@ -86,14 +93,6 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
     }
     return result
   }, [dataset, drivers])
-
-  const chartDataByDriver = useMemo(() => {
-    const result = new Map<number, ReturnType<typeof toChartData>>()
-    for (const driver of drivers) {
-      result.set(driver.carIndex, toChartData(samplesByDriver.get(driver.carIndex) ?? []))
-    }
-    return result
-  }, [drivers, samplesByDriver])
 
   const domains = useMemo(() => {
     let firstTime = Number.POSITIVE_INFINITY
@@ -131,7 +130,48 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
   }, [drivers, samplesByDriver])
 
   const activeMetric = METRICS.find((metric) => metric.key === metricKey) ?? METRICS[0]
-  const activeSeries = useMemo(() => [activeMetric.series], [activeMetric.series])
+  const driverIndexes = useMemo(
+    () =>
+      new Map(
+        dataset.drivers.map((driver, index) => [driver.carIndex, index] as const),
+      ),
+    [dataset.drivers],
+  )
+
+  const comparisonData = useMemo<ChartDatum[]>(() => {
+    const rows = new Map<string, ComparisonRow>()
+
+    for (const driver of drivers) {
+      for (const sample of samplesByDriver.get(driver.carIndex) ?? []) {
+        // Cars in the same frame have the same session timestamp. Keep one row
+        // per frame/time and leave other drivers' values empty when absent.
+        const rowKey = `${sample.frame}:${sample.time}`
+        const row = rows.get(rowKey) ?? { time: sample.time, frame: sample.frame }
+        row[`car${driver.carIndex}`] = toChartDatum(sample)[activeMetric.key]
+        rows.set(rowKey, row)
+      }
+    }
+
+    return [...rows.values()].sort((a, b) => a.time - b.time || a.frame - b.frame)
+  }, [activeMetric.key, drivers, samplesByDriver])
+
+  const comparisonSeries = useMemo<ChartSeries[]>(
+    () =>
+      drivers.map((driver) => {
+        const driverIndex = driverIndexes.get(driver.carIndex) ?? 0
+        const colorSlot = driverIndex % DRIVER_COLOR_SLOTS
+        const styleSlot = Math.floor(driverIndex / DRIVER_COLOR_SLOTS)
+        return {
+          ...activeMetric.series,
+          key: `car${driver.carIndex}`,
+          label: `${driver.name} · car ${driver.carIndex + 1}`,
+          color: `var(--series-${colorSlot + 1})`,
+          dash: DRIVER_DASH_PATTERNS[styleSlot],
+        }
+      }),
+    [activeMetric.series, driverIndexes, drivers],
+  )
+
   const yDomain =
     activeMetric.domain === 'speed'
       ? domains.speedDomain
@@ -144,7 +184,7 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
       <div className="comparison-toolbar">
         <p className="eyebrow">Comparison</p>
         <p className="comparison-note">
-          Choose a metric. Time and value scales are shared across selected drivers.
+          Choose a metric. Each driver has its own line with shared time and value scales.
         </p>
       </div>
 
@@ -198,17 +238,14 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
       </div>
 
       <div className="comparison-charts">
-        {drivers.map((driver) => (
-          <LineChart
-            key={driver.carIndex}
-            title={`${driver.name} · ${activeMetric.label}`}
-            description={`Car ${driver.carIndex + 1}. ${activeMetric.description}`}
-            data={chartDataByDriver.get(driver.carIndex) ?? []}
-            series={activeSeries}
-            yDomain={yDomain}
-            xDomain={domains.timeDomain}
-          />
-        ))}
+        <LineChart
+          title={`${activeMetric.label} comparison`}
+          description={`${activeMetric.description} One line per selected driver.`}
+          data={comparisonData}
+          series={comparisonSeries}
+          yDomain={yDomain}
+          xDomain={domains.timeDomain}
+        />
       </div>
     </section>
   )
