@@ -810,41 +810,6 @@
   text-align: right;
 }
 
-.metric-selector {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.metric-selector button {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 12px;
-  min-height: 36px;
-  padding: 7px 12px;
-}
-
-.metric-selector button:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.metric-selector button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.metric-selector button[aria-pressed='true'],
-.metric-selector button.metric-button-active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--text-strong);
-}
-
 .comparison-subheading {
   color: var(--text-strong);
   font-size: 14px;
@@ -865,6 +830,11 @@
 
 .comparison-charts .chart-card {
   padding: 20px;
+}
+
+/* Space between the stacked metric charts (speed, pedals, G forces, …). */
+.comparison-charts .chart-card + .chart-card {
+  margin-top: 18px;
 }
 
 @media (max-width: 1050px) {

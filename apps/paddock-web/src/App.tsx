@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DriverComparison } from './components/DriverComparison'
 import { FileImport } from './components/FileImport'
-import { LineChart } from './components/LineChart'
-import type { ChartDatum } from './components/LineChart'
-import {
-  DRIVER_COLOR_SLOTS,
-  PEDAL_DOMAIN,
-  PEDAL_SERIES,
-  SPEED_SERIES,
-} from './components/chartConfig'
+import { DRIVER_COLOR_SLOTS } from './components/chartConfig'
 import { formatBytes, formatNumber, formatTime } from './telemetry/format'
 import type { TelemetryDataset, WorkerMessage } from './telemetry/types'
 import './App.css'
@@ -241,25 +234,6 @@ function App() {
     singleCarIndex === null
       ? undefined
       : dataset?.drivers.find((driver) => driver.carIndex === singleCarIndex)
-  const samples = useMemo(
-    () =>
-      singleCarIndex === null
-        ? []
-        : (dataset?.samples.filter((sample) => sample.carIndex === singleCarIndex) ?? []),
-    [dataset, singleCarIndex],
-  )
-  const chartData = useMemo<ChartDatum[]>(
-    () =>
-      samples.map((sample) => ({
-        time: sample.time,
-        speed: sample.speed,
-        throttle: sample.throttle * 100,
-        brake: sample.brake * 100,
-        gLongitudinal: sample.gLongitudinal,
-        gLateral: sample.gLateral,
-      })),
-    [samples],
-  )
   const loading = status === 'reading'
   const heading =
     selectedDrivers.length > 1
@@ -429,26 +403,6 @@ function App() {
                   compare them on shared scales.
                 </p>
               </div>
-            ) : selectedCarIndices.length === 1 ? (
-              <>
-                <div className="chart-grid-wide">
-                  <LineChart
-                    title="Speed"
-                    description="Vehicle speed in km/h throughout the session."
-                    data={chartData}
-                    series={SPEED_SERIES}
-                  />
-                </div>
-                <div className="chart-grid-wide">
-                  <LineChart
-                    title="Pedals"
-                    description="Throttle and brake pedal positions, in percent."
-                    data={chartData}
-                    series={PEDAL_SERIES}
-                    yDomain={PEDAL_DOMAIN}
-                  />
-                </div>
-              </>
             ) : (
               <DriverComparison dataset={dataset} drivers={selectedDrivers} />
             )}

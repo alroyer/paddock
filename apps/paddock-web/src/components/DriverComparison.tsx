@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { LineChart } from './LineChart'
 import type { ChartDatum, ChartSeries } from './LineChart'
 import {
@@ -61,6 +61,11 @@ const METRICS: Metric[] = [
 
 const DRIVER_DASH_PATTERNS: (string | undefined)[] = [undefined, '6 4', '2 3']
 
+// Column key holding one driver's value for one metric in a comparison row.
+function metricRowKey(carIndex: number, metricKey: MetricKey): string {
+  return `car${carIndex}_${metricKey}`
+}
+
 function toChartDatum(sample: TelemetrySample): ChartDatum {
   return {
     time: sample.time,
@@ -78,8 +83,6 @@ type DriverComparisonProps = {
 }
 
 export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
-  const [metricKey, setMetricKey] = useState<MetricKey>('speed')
-
   const samplesByDriver = useMemo(() => {
     const result = new Map<number, TelemetrySample[]>()
     for (const driver of drivers) {
@@ -126,7 +129,6 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
     }
   }, [drivers, samplesByDriver])
 
-  const activeMetric = METRICS.find((metric) => metric.key === metricKey) ?? METRICS[0]
   const driverIndexes = useMemo(
     () =>
       new Map(
@@ -135,6 +137,8 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
     [dataset.drivers],
   )
 
+  // One row per frame/time, holding every metric for every selected driver.
+  // Each chart below reads only its own columns from this shared array.
   const comparisonData = useMemo<ChartDatum[]>(() => {
     const rows = new Map<string, ComparisonRow>()
 
@@ -144,70 +148,72 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
         // per frame/time and leave other drivers' values empty when absent.
         const rowKey = `${sample.frame}:${sample.time}`
         const row = rows.get(rowKey) ?? { time: sample.time, frame: sample.frame }
-        row[`car${driver.carIndex}`] = toChartDatum(sample)[activeMetric.key]
+        const datum = toChartDatum(sample)
+        for (const metric of METRICS) {
+          row[metricRowKey(driver.carIndex, metric.key)] = datum[metric.key]
+        }
         rows.set(rowKey, row)
       }
     }
 
     return [...rows.values()].sort((a, b) => a.time - b.time || a.frame - b.frame)
-  }, [activeMetric.key, drivers, samplesByDriver])
+  }, [drivers, samplesByDriver])
 
-  const comparisonSeries = useMemo<ChartSeries[]>(
+  const comparisonSeriesByMetric = useMemo(
     () =>
-      drivers.map((driver) => {
-        const driverIndex = driverIndexes.get(driver.carIndex) ?? 0
-        const colorSlot = driverIndex % DRIVER_COLOR_SLOTS
-        const styleSlot = Math.floor(driverIndex / DRIVER_COLOR_SLOTS)
-        return {
-          ...activeMetric.series,
-          key: `car${driver.carIndex}`,
-          label: `${driver.name} #${driver.raceNumber === null ? '' : driver.raceNumber}`,
-          color: `var(--series-${colorSlot + 1})`,
-          dash: DRIVER_DASH_PATTERNS[styleSlot],
-        }
-      }),
-    [activeMetric.series, driverIndexes, drivers],
+      new Map(
+        METRICS.map((metric) => [
+          metric.key,
+          drivers.map<ChartSeries>((driver) => {
+            const driverIndex = driverIndexes.get(driver.carIndex) ?? 0
+            const colorSlot = driverIndex % DRIVER_COLOR_SLOTS
+            const styleSlot = Math.floor(driverIndex / DRIVER_COLOR_SLOTS)
+            return {
+              ...metric.series,
+              key: metricRowKey(driver.carIndex, metric.key),
+              label: `${driver.name} #${driver.raceNumber === null ? '' : driver.raceNumber}`,
+              color: `var(--series-${colorSlot + 1})`,
+              dash: DRIVER_DASH_PATTERNS[styleSlot],
+            }
+          }),
+        ]),
+      ),
+    [driverIndexes, drivers],
   )
 
-  const yDomain =
-    activeMetric.domain === 'speed'
-      ? domains.speedDomain
-      : activeMetric.domain === 'pedals'
-        ? PEDAL_DOMAIN
-        : domains.gDomain
+  const isComparison = drivers.length > 1
 
   return (
-    <section className="comparison-view" aria-label="Driver comparison">
+    <section
+      className="comparison-view"
+      aria-label={isComparison ? 'Driver comparison' : 'Driver metrics'}
+    >
       <div className="comparison-toolbar">
-        <p className="eyebrow">Comparison</p>
+        <p className="eyebrow">{isComparison ? 'Comparison' : 'Metrics'}</p>
         <p className="comparison-note">
-          Choose a metric. Each driver has its own line with shared time and value scales.
+          All metrics are displayed. Each driver has its own line with shared time and
+          value scales.
         </p>
       </div>
 
-      <div className="metric-selector" role="group" aria-label="Metric to compare">
-        {METRICS.map((metric) => (
-          <button
-            type="button"
-            key={metric.key}
-            aria-pressed={metric.key === metricKey}
-            className={metric.key === metricKey ? 'metric-button-active' : undefined}
-            onClick={() => setMetricKey(metric.key)}
-          >
-            {metric.label}
-          </button>
-        ))}
-      </div>
-
       <div className="comparison-charts">
-        <LineChart
-          title={`${activeMetric.label} comparison`}
-          description={`${activeMetric.description} One line per selected driver.`}
-          data={comparisonData}
-          series={comparisonSeries}
-          yDomain={yDomain}
-          xDomain={domains.timeDomain}
-        />
+        {METRICS.map((metric) => (
+          <LineChart
+            key={metric.key}
+            title={isComparison ? `${metric.label} comparison` : metric.label}
+            description={`${metric.description} One line per selected driver.`}
+            data={comparisonData}
+            series={comparisonSeriesByMetric.get(metric.key) ?? []}
+            yDomain={
+              metric.domain === 'speed'
+                ? domains.speedDomain
+                : metric.domain === 'pedals'
+                  ? PEDAL_DOMAIN
+                  : domains.gDomain
+            }
+            xDomain={domains.timeDomain}
+          />
+        ))}
       </div>
     </section>
   )
