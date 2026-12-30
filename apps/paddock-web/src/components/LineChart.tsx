@@ -25,6 +25,10 @@ type LineChartProps = {
   series: ChartSeries[]
   yDomain?: [number, number]
   xDomain?: [number, number]
+  /** Absolute session time of the playback cursor, when the view has one. */
+  cursorTime?: number | null
+  /** Called with the clicked time; enables click-to-seek on the shared cursor. */
+  onSeek?: (time: number) => void
 }
 
 const WIDTH = 960
@@ -164,6 +168,8 @@ export function LineChart({
   series,
   yDomain,
   xDomain,
+  cursorTime,
+  onSeek,
 }: LineChartProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const [showTable, setShowTable] = useState(false)
@@ -300,9 +306,13 @@ export function LineChart({
     const clampedAnchor = Math.max(fullRange[0], Math.min(fullRange[1], anchor))
     const low = Math.max(fullRange[0], Math.min(clampedAnchor, endTime))
     const high = Math.min(fullRange[1], Math.max(clampedAnchor, endTime))
-    // Ignore tiny drags (a click, not a selection): require ~6 viewBox pixels.
+    // Tiny drags are clicks, not selections: seek the shared playback cursor
+    // instead of zooming. Require ~6 viewBox pixels for a real drag.
     const minSpan = ((geometry.xMax - geometry.xMin) * 6) / PLOT_WIDTH
-    if (high - low <= minSpan) return
+    if (high - low <= minSpan) {
+      if (onSeek) onSeek(low)
+      return
+    }
     setZoom({ source: data, range: [low, high] })
   }
 
@@ -503,6 +513,18 @@ export function LineChart({
               strokeLinejoin="round"
             />
           ))}
+          {typeof cursorTime === 'number' &&
+            cursorTime >= geometry.xMin &&
+            cursorTime <= geometry.xMax && (
+              <line
+                x1={geometry.x(cursorTime)}
+                x2={geometry.x(cursorTime)}
+                y1={MARGIN.top}
+                y2={MARGIN.top + PLOT_HEIGHT}
+                className="chart-playback-cursor"
+                pointerEvents="none"
+              />
+            )}
           {dragRange &&
             (() => {
               // Clamp to the plot area: a dataset change mid-drag could leave

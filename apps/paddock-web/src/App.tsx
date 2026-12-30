@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DriverComparison } from './components/DriverComparison'
 import { FileImport } from './components/FileImport'
+import { TrackMap } from './components/TrackMap'
+import { usePlayback } from './hooks/usePlayback'
 import { DRIVER_COLOR_SLOTS } from './components/chartConfig'
 import { formatBytes, formatNumber, formatTime } from './telemetry/format'
 import type { TelemetryDataset, WorkerMessage } from './telemetry/types'
@@ -228,6 +230,14 @@ function App() {
       dataset?.drivers.filter((driver) => selectedCarIndices.includes(driver.carIndex)) ?? [],
     [dataset, selectedCarIndices],
   )
+  // Session time range of the whole recording; samples arrive sorted by time.
+  const timeRange = useMemo<[number, number]>(() => {
+    if (!dataset || dataset.samples.length === 0) return [0, 1]
+    const start = dataset.samples[0].time
+    const end = dataset.samples[dataset.samples.length - 1].time
+    return end > start ? [start, end] : [start, start + 1]
+  }, [dataset])
+  const playback = usePlayback(timeRange)
   const singleCarIndex =
     selectedCarIndices.length === 1 ? (selectedCarIndices[0] ?? null) : null
   const selectedDriver =
@@ -404,7 +414,20 @@ function App() {
                 </p>
               </div>
             ) : (
-              <DriverComparison dataset={dataset} drivers={selectedDrivers} />
+              <>
+                <TrackMap
+                  dataset={dataset}
+                  drivers={selectedDrivers}
+                  timeRange={timeRange}
+                  playback={playback}
+                />
+                <DriverComparison
+                  dataset={dataset}
+                  drivers={selectedDrivers}
+                  cursorTime={playback.time}
+                  onSeek={playback.seek}
+                />
+              </>
             )}
 
             <footer className="dashboard-footer">

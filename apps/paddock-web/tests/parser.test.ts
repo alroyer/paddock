@@ -136,6 +136,65 @@ test('uses a numeric session_uid to avoid merging sessions', () => {
   assert.deepEqual(dataset.samples.map((sample) => sample.speed).sort((a, b) => a - b), [100, 200])
 })
 
+test('extracts world positions from motion packets', () => {
+  const accumulator = new TelemetryAccumulator()
+  accumulator.add(
+    'PARTICIPANTS',
+    packet(
+      {},
+      {
+        num_active_cars: 1,
+        participants: [{ car_index: 0, name: 'Driver', race_number: 7 }],
+      },
+    ),
+    1,
+  )
+  accumulator.add('CAR_TELEMETRY', packet(header(), telemetry()), 2)
+  accumulator.add(
+    'MOTION',
+    packet(header(), {
+      car_motion_data: [
+        {
+          car_index: 0,
+          world_position_x: 120.5,
+          world_position_y: -45.25,
+          world_position_z: 8.125,
+        },
+      ],
+    }),
+    3,
+  )
+
+  const dataset = accumulator.finish('positions.jsonl', 3, 3, 0)
+  assert.equal(dataset.samples.length, 1)
+  const sample = dataset.samples[0]
+  assert.equal(sample.worldX, 120.5)
+  assert.equal(sample.worldY, -45.25)
+  assert.equal(sample.worldZ, 8.125)
+})
+
+test('leaves world positions null when motion data is missing', () => {
+  const accumulator = new TelemetryAccumulator()
+  accumulator.add(
+    'PARTICIPANTS',
+    packet(
+      {},
+      {
+        num_active_cars: 1,
+        participants: [{ car_index: 0, name: 'Driver', race_number: 7 }],
+      },
+    ),
+    1,
+  )
+  accumulator.add('CAR_TELEMETRY', packet(header(), telemetry()), 2)
+
+  const dataset = accumulator.finish('no-motion.jsonl', 2, 2, 0)
+  const sample = dataset.samples[0]
+  assert.equal(sample.worldX, null)
+  assert.equal(sample.worldY, null)
+  assert.equal(sample.worldZ, null)
+})
+
 test('accepts car_number when race_number is absent', () => {
   const accumulator = new TelemetryAccumulator()
   accumulator.add(

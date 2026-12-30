@@ -80,9 +80,13 @@ function toChartDatum(sample: TelemetrySample): ChartDatum {
 type DriverComparisonProps = {
   dataset: TelemetryDataset
   drivers: Driver[]
+  /** Absolute session time of the playback cursor, drawn on every chart. */
+  cursorTime?: number | null
+  /** Called with a clicked chart's time to seek the shared playback cursor. */
+  onSeek?: (time: number) => void
 }
 
-export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
+export function DriverComparison({ dataset, drivers, cursorTime, onSeek }: DriverComparisonProps) {
   const samplesByDriver = useMemo(() => {
     const result = new Map<number, TelemetrySample[]>()
     for (const driver of drivers) {
@@ -212,6 +216,8 @@ export function DriverComparison({ dataset, drivers }: DriverComparisonProps) {
                   : domains.gDomain
             }
             xDomain={domains.timeDomain}
+            cursorTime={cursorTime}
+            onSeek={onSeek}
           />
         ))}
       </div>

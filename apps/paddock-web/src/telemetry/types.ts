@@ -23,6 +23,11 @@ export interface TelemetrySample {
   suspensionAcceleration: number | null
   brakeTemperature: number | null
   tyreTemperature: number | null
+  // World-space position from the MOTION packet, in metres. Null when the
+  // recording has no motion data for this sample.
+  worldX: number | null
+  worldY: number | null
+  worldZ: number | null
 }
 
 export interface TelemetryDataset {

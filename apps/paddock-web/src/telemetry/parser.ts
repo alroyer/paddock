@@ -13,6 +13,9 @@ type MotionValues = {
   gLongitudinal: number
   gLateral: number
   gVertical: number
+  worldX: number | null
+  worldY: number | null
+  worldZ: number | null
 }
 
 type FrameAccumulator = {
@@ -154,6 +157,9 @@ export class TelemetryAccumulator {
         sample.gVertical = motion?.gVertical ?? 0
         sample.suspensionAcceleration =
           frame.suspensionAcceleration.get(sample.carIndex) ?? null
+        sample.worldX = motion?.worldX ?? null
+        sample.worldY = motion?.worldY ?? null
+        sample.worldZ = motion?.worldZ ?? null
         samples.push(sample)
       }
       // Release each frame as soon as its samples have been transferred. This
@@ -237,6 +243,9 @@ export class TelemetryAccumulator {
         brakeTemperature:
           average(entry.brakes_temperature) ?? average(entry.brake_temperature),
         tyreTemperature: average(entry.tyres_inner_temperature),
+        worldX: null,
+        worldY: null,
+        worldZ: null,
       })
     })
   }
@@ -252,6 +261,9 @@ export class TelemetryAccumulator {
         gLongitudinal: gValue(entry.g_force_longitudinal),
         gLateral: gValue(entry.g_force_lateral),
         gVertical: gValue(entry.g_force_vertical),
+        worldX: finiteNumber(entry.world_position_x),
+        worldY: finiteNumber(entry.world_position_y),
+        worldZ: finiteNumber(entry.world_position_z),
       })
     })
   }
