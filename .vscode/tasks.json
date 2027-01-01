@@ -8,6 +8,6 @@
             "type": "shell",
             "command": "uv run ruff check --fix",
             "problemMatcher": []
-        }
+        },
     ]
 }
