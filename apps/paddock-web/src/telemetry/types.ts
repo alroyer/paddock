@@ -23,6 +23,14 @@ export interface TelemetrySample {
   suspensionAcceleration: number | null
   brakeTemperature: number | null
   tyreTemperature: number | null
+  // ERS (Energy Recovery System) state from the CAR_STATUS packet. Energy
+  // values are in joules; null when the recording has no car status data.
+  ersStoreEnergy: number | null
+  ersDeployMode: number | null
+  ersHarvestedThisLapMguk: number | null
+  ersHarvestedThisLapMguh: number | null
+  ersHarvestLimitPerLap: number | null
+  ersDeployedThisLap: number | null
   // World-space position from the MOTION packet, in metres. Null when the
   // recording has no motion data for this sample.
   worldX: number | null

@@ -2,6 +2,7 @@ import type { Driver, TelemetryDataset, TelemetrySample } from './types'
 
 export const RELEVANT_PACKETS = new Set([
   'CAR_TELEMETRY',
+  'CAR_STATUS',
   'MOTION',
   'MOTION_EX',
   'PARTICIPANTS',
@@ -18,11 +19,23 @@ type MotionValues = {
   worldZ: number | null
 }
 
+// ERS state for one car, from the CAR_STATUS packet. Energy values stay in
+// joules here; the chart layer converts them to megajoules.
+type ErsValues = {
+  storeEnergy: number | null
+  deployMode: number | null
+  harvestedMguk: number | null
+  harvestedMguh: number | null
+  harvestLimitPerLap: number | null
+  deployedThisLap: number | null
+}
+
 type FrameAccumulator = {
   frame: number
   telemetry: Map<number, TelemetrySample>
   motion: Map<number, MotionValues>
   suspensionAcceleration: Map<number, number>
+  ers: Map<number, ErsValues>
 }
 
 function asRecord(value: unknown): JsonRecord | null {
@@ -127,11 +140,13 @@ export class TelemetryAccumulator {
         telemetry: new Map(),
         motion: new Map(),
         suspensionAcceleration: new Map(),
+        ers: new Map(),
       }
       this.frames.set(key, frame)
     }
 
     if (name === 'CAR_TELEMETRY') this.addTelemetry(frame, payload, time)
+    if (name === 'CAR_STATUS') this.addCarStatus(frame, payload)
     if (name === 'MOTION') this.addMotion(frame, payload)
     if (name === 'MOTION_EX') this.addMotionEx(frame, payload, playerCarIndex)
   }
@@ -157,6 +172,13 @@ export class TelemetryAccumulator {
         sample.gVertical = motion?.gVertical ?? 0
         sample.suspensionAcceleration =
           frame.suspensionAcceleration.get(sample.carIndex) ?? null
+        const ers = frame.ers.get(sample.carIndex)
+        sample.ersStoreEnergy = ers?.storeEnergy ?? null
+        sample.ersDeployMode = ers?.deployMode ?? null
+        sample.ersHarvestedThisLapMguk = ers?.harvestedMguk ?? null
+        sample.ersHarvestedThisLapMguh = ers?.harvestedMguh ?? null
+        sample.ersHarvestLimitPerLap = ers?.harvestLimitPerLap ?? null
+        sample.ersDeployedThisLap = ers?.deployedThisLap ?? null
         sample.worldX = motion?.worldX ?? null
         sample.worldY = motion?.worldY ?? null
         sample.worldZ = motion?.worldZ ?? null
@@ -243,9 +265,36 @@ export class TelemetryAccumulator {
         brakeTemperature:
           average(entry.brakes_temperature) ?? average(entry.brake_temperature),
         tyreTemperature: average(entry.tyres_inner_temperature),
+        ersStoreEnergy: null,
+        ersDeployMode: null,
+        ersHarvestedThisLapMguk: null,
+        ersHarvestedThisLapMguh: null,
+        ersHarvestLimitPerLap: null,
+        ersDeployedThisLap: null,
         worldX: null,
         worldY: null,
         worldZ: null,
+      })
+    })
+  }
+
+  private addCarStatus(frame: FrameAccumulator, payload: JsonRecord): void {
+    // One entry per car, ordered by car index — the same convention the other
+    // per-car packets use. The entries carry no car_index field, so the array
+    // position is the car index.
+    asArray(payload.car_status_data).forEach((value, index) => {
+      const entry = asRecord(value)
+      if (!entry) return
+      const carIndex = carIndexOf(entry, index)
+      if (carIndex === null) return
+
+      frame.ers.set(carIndex, {
+        storeEnergy: finiteNumber(entry.ers_store_energy),
+        deployMode: finiteNumber(entry.ers_deploy_mode),
+        harvestedMguk: finiteNumber(entry.ers_harvested_this_lap_mguk),
+        harvestedMguh: finiteNumber(entry.ers_harvested_this_lap_mguh),
+        harvestLimitPerLap: finiteNumber(entry.ers_harvest_limit_per_lap),
+        deployedThisLap: finiteNumber(entry.ers_deployed_this_lap),
       })
     })
   }

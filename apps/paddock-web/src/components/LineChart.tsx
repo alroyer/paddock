@@ -29,6 +29,14 @@ type LineChartProps = {
   cursorTime?: number | null
   /** Called with the clicked time; enables click-to-seek on the shared cursor. */
   onSeek?: (time: number) => void
+  /**
+   * Controlled zoom window as [start, end] session times. When `onViewRangeChange`
+   * is provided the chart no longer manages its own zoom: it displays this range
+   * and reports changes back, so several charts can share one window.
+   */
+  viewRange?: [number, number] | null
+  /** Reports a new zoom window, or null when the full range should be shown. */
+  onViewRangeChange?: (range: [number, number] | null) => void
 }
 
 const WIDTH = 960
@@ -63,7 +71,8 @@ function ChartDataTable({
               <th scope="col">Time</th>
               {series.map((item) => (
                 <th scope="col" key={item.key}>
-                  {item.label} ({item.unit})
+                  {item.label}
+                  {item.unit ? ` (${item.unit})` : ''}
                 </th>
               ))}
             </tr>
@@ -170,17 +179,22 @@ export function LineChart({
   xDomain,
   cursorTime,
   onSeek,
+  viewRange: controlledViewRange,
+  onViewRangeChange,
 }: LineChartProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const [showTable, setShowTable] = useState(false)
-  // Zoom window as [start, end] session times, tied to the dataset it was
-  // picked from. A new dataset (metric switch, driver change, new file)
-  // invalidates it during render — no effect needed.
+  // Uncontrolled zoom window as [start, end] session times, tied to the dataset
+  // it was picked from. A new dataset (metric switch, driver change, new file)
+  // invalidates it during render — no effect needed. When the parent controls
+  // the zoom (onViewRangeChange provided), this state stays unused.
   const [zoom, setZoom] = useState<{
     source: ChartDatum[]
     range: [number, number]
   } | null>(null)
-  const viewRange = zoom !== null && zoom.source === data ? zoom.range : null
+  const localViewRange = zoom !== null && zoom.source === data ? zoom.range : null
+  const viewRange =
+    onViewRangeChange !== undefined ? (controlledViewRange ?? null) : localViewRange
   // Selection band while the user drags to pick a new window.
   const [dragRange, setDragRange] = useState<[number, number] | null>(null)
   const dragAnchorTime = useRef<number | null>(null)
@@ -272,6 +286,12 @@ export function LineChart({
     )
   }
 
+  // Route a zoom window to the parent when controlled, otherwise keep it local.
+  const applyZoom = (range: [number, number] | null) => {
+    if (onViewRangeChange) onViewRangeChange(range)
+    else setZoom(range === null ? null : { source: data, range })
+  }
+
   const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!geometry || chartData.length === 0) return
     const targetTime = timeAtPointer(event)
@@ -313,7 +333,7 @@ export function LineChart({
       if (onSeek) onSeek(low)
       return
     }
-    setZoom({ source: data, range: [low, high] })
+    applyZoom([low, high])
   }
 
   const cancelDrag = () => {
@@ -321,7 +341,7 @@ export function LineChart({
     setDragRange(null)
   }
 
-  const resetZoom = () => setZoom(null)
+  const resetZoom = () => applyZoom(null)
 
   const handleKeyDown = (event: ReactKeyboardEvent<SVGRectElement>) => {
     if (!geometry || chartData.length === 0) return
